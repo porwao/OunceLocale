@@ -22,7 +22,7 @@ DATA		:=	data
 INCLUDES	:=	include
 APP_TITLE	:=	Ounce Locale Switcher
 APP_AUTHOR	:=	HamletDuFromage
-APP_VERSION	:=	2.2.0-test1
+APP_VERSION	:=	2.2.0-test2
 TARGET		:=	ounce-locale-switcher
 
 ROMFS				:=	resources

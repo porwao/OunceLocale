@@ -17,6 +17,9 @@ bool isChanged(std::uint64_t application_id);
 /// Gives every game that setLogo has changed the system's logo again.
 void resetAll();
 
+/// What the last run of setLogo saw, from its log; empty when there was none.
+std::string lastReport();
+
 /// Changes the system's language back if an earlier run was cut short. False when
 /// that fails.
 bool recover();

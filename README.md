@@ -67,7 +67,8 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
   game again, and changes it back. If the app is stopped in between, it changes the
   language back when it next starts. The game's name does not change there, and an
   update of the game can bring the old logo back: choose the language again then.
-  What happened is in `/config/ounce-locale-switcher/home-logo.log`.
+  The game also moves to the front there, as when it is started. What happened is
+  under Tools, and in `/config/ounce-locale-switcher/home-logo.log`.
 
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.

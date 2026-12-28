@@ -34,7 +34,7 @@
     "no_files": "HOME logo: the game's files could not be read.",
     "no_logo": "HOME logo: this game has none of its own for {}.",
     "same_logo": "HOME logo: this game has the same one for {} and {}.",
-    "kept": "HOME logo: changed. Still the old one there? Restart the console.",
+    "kept": "HOME logo: changed. Not there yet? Start and close the game, then look again.",
     "lost": "HOME logo: read, but the system went back to its own.",
     "not_taken": "HOME logo: the system did not take it.",
     "reset_done": "HOME logo: back to the system's language.",
@@ -44,7 +44,9 @@
   },
   "tools": {
     "reset_all": "Reset all locales to system default",
-    "reload": "Reload game list"
+    "reload": "Reload game list",
+    "home_report": "HOME logo report (test)",
+    "no_report": "There is no report yet."
   },
   "common": {
     "all_done": "All done!",

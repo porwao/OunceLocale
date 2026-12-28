@@ -24,4 +24,12 @@ ToolsList::ToolsList() :
         return true;
     });
     this->addView(reload);
+
+    auto* report = new brls::ListItem("menus/tools/home_report"_i18n);
+    report->registerAction("brls/hints/ok"_i18n, brls::Key::A, [] {
+        const auto text = home_menu::lastReport();
+        util::showDialog(text.empty() ? "menus/tools/no_report"_i18n : text);
+        return true;
+    });
+    this->addView(report);
 }
