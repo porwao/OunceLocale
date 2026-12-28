@@ -13,6 +13,7 @@ struct Language {
     const char* name;       ///< Its name, in the language itself.
     int title;              ///< Its place in a game's title list and language flags.
     bool canonical;         ///< The code the system uses for that place.
+    const char* icon;       ///< Its logo in a game's control files: icon_<this>.dat.
 };
 
 struct Region {

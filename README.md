@@ -6,8 +6,8 @@ Change the language and region of single games on a Switch 2 that runs
 This is a fork of [NX Locale Switcher](https://github.com/HamletDuFromage/nx-locale-switcher)
 by HamletDuFromage, ported to the Switch 2 (Ounce).
 
-> **Early version.** The app starts and lists games on a Switch 2. That a game
-> then runs in the chosen locale is tested on a PC only (see [Testing](#testing)).
+> **Early version.** Tried on one Switch 2 so far, where version 2.0.0 changed the
+> locale of Kirby Air Riders. Other games may differ.
 > kaiHEN itself is a work in progress that gives homebrew access to the whole
 > system.
 
@@ -40,15 +40,29 @@ its own answers, and then does nothing more:
 | `nn::settings::GetLanguageCode` | the language |
 | `nn::oe::GetRegionCode`, `nn::settings::system::GetRegionCode` | the region |
 
-Nothing runs in the background, and the system's own settings do not change.
-Files of other mods are never replaced or removed. If a game does not start with
-a changed locale, reset it in the app, or delete its `subsdk6` to `subsdk9` that
-the app made (about 3 KB each).
+Nothing runs in the background, and the system's own settings do not change. If a
+game does not start with a changed locale, reset it in the app, or delete the
+`subsdk` file that the app made (about 3 KB, `subsdk7` as a rule).
 
 A Switch 1 game gets the module in two folders, its own ID and the same ID
 starting with `04`, when both exist: with a Switch 2 Edition it runs as the latter.
 
+### With other mods
+
+The app never replaces or removes the files of other mods, and gives its module a
+name that nothing else in the game's folder has: not the game itself, not loose
+files in `exefs/`, not an `exefs.nsp`. It keeps away from `subsdk9`, the name that
+most mods use, so that a mod can be added later too. LayeredFS then loads them all.
+
+- A mod that changes the game's language by itself can win over the app, or lose.
+- A mod that replaces the text or pictures of one language shows only in that
+  language.
+- A game has room for ten `subsdk` modules in all, its own and kaiHEN's included.
+
 ### Limits
+
+- The app shows a changed game with its name and logo in the chosen language. The
+  HOME Menu does not: it asks the system, which kaiHEN's LayeredFS does not reach.
 
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.

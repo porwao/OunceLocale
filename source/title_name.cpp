@@ -27,7 +27,7 @@ static bool inflateTitles(const std::uint8_t* titles, std::vector<std::uint8_t>&
     return result == Z_STREAM_END;
 }
 
-std::string read(const std::uint8_t (&titles)[TitlesSize], bool compressed, int preferred)
+std::string read(const std::uint8_t (&titles)[TitlesSize], bool compressed, const std::vector<int>& preferred)
 {
     std::vector<std::uint8_t> entries(titles, titles + TitlesSize);
     if (compressed && !inflateTitles(titles, entries))
@@ -37,8 +37,9 @@ std::string read(const std::uint8_t (&titles)[TitlesSize], bool compressed, int 
         const char* text = reinterpret_cast<const char*>(&entries[index * EntrySize]);
         return std::string(text, strnlen(text, NameSize));
     };
-    if (preferred >= 0 && preferred < count && !name(preferred).empty())
-        return name(preferred);
+    for (const int index : preferred)
+        if (index >= 0 && index < count && !name(index).empty())
+            return name(index);
     for (int index = 0; index < count; index++)
         if (!name(index).empty())
             return name(index);

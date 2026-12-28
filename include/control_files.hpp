@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+/// A game's name and logo, from the control files of its installed content.
+///
+/// The system's own answer (ns) holds one logo, in the system's language, and
+/// does not come at all for some games. The files hold every language's.
+namespace control_files {
+
+struct Files {
+    std::vector<std::uint8_t> nacp;
+    std::vector<unsigned char> icon; ///< A JPEG; empty when there is none for the language.
+};
+
+/// Reads the files of the game's update or else of the game itself. `title` is
+/// the language's place in a game's title list; -1 takes any logo.
+bool read(std::uint64_t application_id, int title, Files& files);
+
+} // namespace control_files

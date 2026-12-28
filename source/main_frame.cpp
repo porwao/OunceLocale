@@ -2,8 +2,11 @@
 #include "about_tab.hpp"
 #include "tools_list.hpp"
 #include <switch.h>
+#include <control_files.hpp>
+#include <cstring>
 #include <locale_catalog.hpp>
 #include <memory>
+#include <program_info.hpp>
 #include <title_name.hpp>
 #include <utils.hpp>
 
@@ -49,6 +52,38 @@ static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
     if (firstError)
         return firstError;
     return R_FAILED(rc) ? rc : MAKERESULT(Module_Libnx, LibnxError_BadInput);
+}
+
+/// Takes the game's name and language flags from its NACP. `chosen` comes first,
+/// then the system's language.
+static void readNacp(const NacpStruct& nacp, int chosen, int system, Game& game)
+{
+    game.name = title_name::read(reinterpret_cast<const u8 (&)[title_name::TitlesSize]>(nacp.lang_data),
+        nacp.titles_data_format == 1, { chosen, system });
+    game.supported_languages = nacp.supported_language_flag;
+}
+
+/// The place in title lists of the language that an override starts the game
+/// in; -1 when it leaves the language alone.
+static int chosenTitle(const LocaleOverride& locale)
+{
+    const auto* language = locale_catalog::findLanguage(locale.desired_language);
+    return language ? language->title : -1;
+}
+
+/// Moves the module of an override that could get in the way of a mod's: see
+/// OverrideStore::isWellPlaced.
+static void replaceMisplaced(const std::vector<u64>& folders, const LocaleOverride& locale)
+{
+    auto& store = util::overrides();
+    if (store.isWellPlaced(folders))
+        return;
+    const auto targets = program_info::inspect(folders);
+    for (const auto& [id, modules] : targets.modules)
+        store.setGameModules(id, modules);
+    std::string error;
+    if (!targets.ids.empty() && !store.isWellPlaced(targets.ids) && !store.save(targets.ids, locale, error))
+        brls::Logger::error("Cannot move the module of {:016x}: {}", folders.front(), error);
 }
 
 MainFrame::MainFrame() : TabFrame()
@@ -99,27 +134,43 @@ void MainFrame::PopulateLists()
         Game game;
         game.id = records[i].application_id;
 
+        const auto folders = OverrideStore::folderIds(game.id);
+        const auto locale  = util::overrides().load(folders);
+        if (locale)
+            replaceMisplaced(folders, *locale);
+        // A game with a language of its own shows its name and logo in it.
+        const int chosen = locale ? chosenTitle(*locale) : -1;
+
         u64 controlSize = 0;
-        const Result controlRc = readControlData(game.id, *controlData, controlSize);
-        if (R_SUCCEEDED(controlRc))
+        game.control_error = readControlData(game.id, *controlData, controlSize);
+        if (!game.control_error)
         {
-            const NacpStruct& nacp = controlData->nacp;
-            game.name = title_name::read(reinterpret_cast<const u8 (&)[title_name::TitlesSize]>(nacp.lang_data),
-                nacp.titles_data_format == 1, preferred);
-            game.supported_languages = nacp.supported_language_flag;
+            readNacp(controlData->nacp, chosen, preferred, game);
             const size_t iconSize = std::min<size_t>(controlSize - sizeof(NacpStruct), sizeof(controlData->icon));
             game.icon.assign(controlData->icon, controlData->icon + iconSize);
         }
         else
+            brls::Logger::error("{:016x}: cannot read the control data ({:#x})", game.id, game.control_error);
+
+        control_files::Files files;
+        if (chosen >= 0 && control_files::read(game.id, chosen, files) && !files.icon.empty())
+            game.icon = files.icon;
+        if (game.name.empty() && control_files::read(game.id, preferred, files))
         {
-            brls::Logger::error("{:016x}: cannot read the control data ({:#x})", game.id, controlRc);
-            game.control_error = controlRc;
+            auto nacp = std::make_unique<NacpStruct>();
+            std::memcpy(nacp.get(), files.nacp.data(), sizeof(NacpStruct));
+            readNacp(*nacp, chosen, preferred, game);
+            if (files.icon.empty()) // No logo in the system's language: any will do.
+                control_files::read(game.id, -1, files);
+            if (game.icon.empty())
+                game.icon = files.icon;
+            if (!game.name.empty())
+                game.control_error = 0;
         }
         // Still list a game that cannot be named: its override works all the same.
         if (game.name.empty())
             game.name = fmt::format("{:016X}", game.id);
 
-        const auto locale = util::overrides().load(OverrideStore::folderIds(game.id));
         this->allGames->AddEntry(game, LocaleOverride());
         if (locale)
             this->editedGames->AddEntry(game, *locale);

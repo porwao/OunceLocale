@@ -3,13 +3,14 @@
 
 #include <borealis/logger.hpp>
 #include <cstring>
+#include <string>
 #include <switch.h>
 
 namespace program_info {
 
 enum class Kind { Unknown, Bit32, Bit64 };
 
-static Kind readKind(std::uint64_t program_id, NcmStorageId storage, const char* path)
+static Kind readKind(std::uint64_t program_id, NcmStorageId storage, const char* path, std::uint16_t& modules)
 {
     // kaiHEN gives homebrew a clone of the system Loader's fsp-ldr session.
     FsCodeInfo code_info;
@@ -31,11 +32,22 @@ static Kind readKind(std::uint64_t program_id, NcmStorageId storage, const char*
             kind = meta[0xc] & 1 ? Kind::Bit64 : Kind::Bit32;
         fsFileClose(&npdm);
     }
+    modules = 0;
+    for (int slot = 0; slot < 10; slot++) {
+        // Loader loads them up to the first one that is missing, but a name
+        // after a gap is taken all the same.
+        const std::string name = "/subsdk" + std::to_string(slot);
+        FsFile module;
+        if (R_SUCCEEDED(fsFsOpenFile(&code, name.c_str(), FsOpenMode_Read, &module))) {
+            modules |= 1 << slot;
+            fsFileClose(&module);
+        }
+    }
     fsFsClose(&code);
     return kind;
 }
 
-static Kind inspectProgram(std::uint64_t program_id)
+static Kind inspectProgram(std::uint64_t program_id, std::uint16_t& modules)
 {
     for (const auto storage : { NcmStorageId_GameCard, NcmStorageId_SdCard, NcmStorageId_BuiltInUser }) {
         LrLocationResolver resolver;
@@ -45,7 +57,7 @@ static Kind inspectProgram(std::uint64_t program_id)
         const Result rc = lrLrResolveProgramPath(&resolver, program_id, path);
         serviceClose(&resolver.s);
         if (R_SUCCEEDED(rc)) {
-            const Kind kind = readKind(program_id, storage, path);
+            const Kind kind = readKind(program_id, storage, path, modules);
             if (kind != Kind::Unknown)
                 return kind;
         }
@@ -59,9 +71,12 @@ Targets inspect(const std::vector<std::uint64_t>& program_ids)
     if (R_SUCCEEDED(lrInitialize())) {
         if (R_SUCCEEDED(fsldrInitialize())) {
             for (const auto id : program_ids) {
-                const Kind kind = inspectProgram(id);
-                if (kind == Kind::Bit64)
+                std::uint16_t modules = 0;
+                const Kind kind = inspectProgram(id, modules);
+                if (kind == Kind::Bit64) {
                     targets.ids.push_back(id);
+                    targets.modules[id] = modules;
+                }
                 targets.has_32bit |= kind == Kind::Bit32;
             }
             fsldrExit();

@@ -56,6 +56,8 @@ void GamesList::EditGame(const Game& game)
     const auto folders = OverrideStore::folderIds(game.id);
     const auto targets = program_info::inspect(folders);
     if (!targets.ids.empty()) {
+        for (const auto& [id, modules] : targets.modules)
+            util::overrides().setGameModules(id, modules);
         PopupMenu(game, targets.ids);
     } else if (targets.has_32bit) {
         // The module would keep the game from starting. Clear any that is there.

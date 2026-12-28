@@ -13,10 +13,14 @@ namespace {
 
 // Our modules are a few KiB. A larger subsdk is another mod's: do not read it.
 constexpr std::uintmax_t MaxModuleSize = 0x10000;
-// LayeredFS gives a mod's modules the next free slots whatever their numbers
-// are, but a number that the game itself uses would replace the game's module.
-// Games count up from 0, so count down from 9 and stop well above them.
-constexpr int LastSlot = 9, FirstSlot = 6;
+constexpr int SlotCount = 10; // subsdk0 to subsdk9.
+// LayeredFS loads a mod's modules from the next free slots whatever their
+// numbers are, so any number will do that nothing else has. Mods name their own
+// module subsdk9, as a rule: keep away from it, for the mods that come later.
+constexpr int UsualSlots[] = { 7, 6, 8, 9 };
+// Games count up from 0. A number that the game itself uses would replace the
+// game's module, so take these only when the game's own are known.
+constexpr int LowSlots[] = { 5, 4, 3, 2, 1, 0 };
 
 std::vector<std::uint8_t> readFile(const fs::path& path)
 {
@@ -64,6 +68,40 @@ std::string readCode(const char (&code)[8])
 fs::path slotPath(const fs::path& folder, int slot)
 {
     return folder / "exefs" / ("subsdk" + std::to_string(slot));
+}
+
+/// The slots of the modules in a mod's exefs.nsp (a PFS0). LayeredFS would take
+/// a file of ours with the same name in place of the mod's.
+std::uint16_t packageSlots(const fs::path& path)
+{
+    std::FILE* file = std::fopen(path.c_str(), "rb");
+    if (!file)
+        return 0;
+    struct {
+        char magic[4];
+        std::uint32_t count, names_size, reserved;
+    } header;
+    std::uint16_t slots = 0;
+    // LayeredFS itself takes far fewer files than this.
+    if (std::fread(&header, sizeof(header), 1, file) == 1 && !std::memcmp(header.magic, "PFS0", 4)
+        && header.count <= 0x400 && header.names_size <= 0x10000) {
+        constexpr std::size_t EntrySize = 0x18, NameOffset = 0x10;
+        std::vector<char> data(header.count * EntrySize + header.names_size + 1);
+        if (std::fread(data.data(), 1, data.size() - 1, file) == data.size() - 1) {
+            const char* names = data.data() + header.count * EntrySize;
+            for (std::uint32_t index = 0; index < header.count; index++) {
+                std::uint32_t offset;
+                std::memcpy(&offset, &data[index * EntrySize + NameOffset], sizeof(offset));
+                if (offset >= header.names_size)
+                    continue;
+                const std::string name = names + offset;
+                if (name.size() == 7 && !name.compare(0, 6, "subsdk") && name[6] >= '0' && name[6] <= '9')
+                    slots |= 1 << (name[6] - '0');
+            }
+        }
+    }
+    std::fclose(file);
+    return slots;
 }
 
 void removeIfEmpty(const fs::path& folder)
@@ -130,10 +168,48 @@ std::optional<LocaleOverride> OverrideStore::parse(const std::vector<std::uint8_
     return locale;
 }
 
+void OverrideStore::setGameModules(std::uint64_t id, std::uint16_t slots)
+{
+    game_modules[id] = slots;
+}
+
+int OverrideStore::bestSlot(std::uint64_t id) const
+{
+    const fs::path target = folder(id);
+    const auto known = game_modules.find(id);
+    const std::uint16_t others = packageSlots(target / "exefs.nsp") | (known == game_modules.end() ? 0 : known->second);
+    const auto isFree = [&](int slot) {
+        const fs::path path = slotPath(target, slot);
+        fs::path stub = path;
+        stub += ".stub"; // Hides the game's or the package's module.
+        std::error_code ec;
+        return !(others >> slot & 1) && !fs::exists(stub, ec) && (!fs::exists(path, ec) || parse(readFile(path)));
+    };
+    for (const int slot : UsualSlots)
+        if (isFree(slot))
+            return slot;
+    if (known != game_modules.end())
+        for (const int slot : LowSlots)
+            if (isFree(slot))
+                return slot;
+    return -1;
+}
+
+bool OverrideStore::isWellPlaced(const std::vector<std::uint64_t>& ids) const
+{
+    for (const auto id : ids) {
+        const int best = bestSlot(id);
+        for (int slot = 0; slot < SlotCount; slot++)
+            if (slot != best && parse(readFile(slotPath(folder(id), slot))))
+                return false;
+    }
+    return true;
+}
+
 std::optional<LocaleOverride> OverrideStore::load(const std::vector<std::uint64_t>& ids) const
 {
     for (const auto id : ids)
-        for (int slot = LastSlot; slot >= FirstSlot; slot--)
+        for (int slot = 0; slot < SlotCount; slot++)
             if (auto locale = parse(readFile(slotPath(folder(id), slot))))
                 return locale;
     return std::nullopt;
@@ -152,23 +228,13 @@ bool OverrideStore::save(const std::vector<std::uint64_t>& ids, const LocaleOver
     }
     for (const auto id : ids) {
         const fs::path target = folder(id);
-        std::error_code ec;
-        fs::path path;
-        for (int slot = LastSlot; slot >= FirstSlot; slot--) {
-            const fs::path candidate = slotPath(target, slot);
-            if (fs::exists(candidate, ec)) {
-                if (!parse(readFile(candidate)))
-                    continue; // Another mod's.
-                path = candidate;
-                break;
-            }
-            if (path.empty())
-                path = candidate;
-        }
-        if (path.empty()) {
+        const int best = bestSlot(id);
+        if (best < 0) {
             error = (target / "exefs" / "subsdk*").string();
             return false;
         }
+        const fs::path path = slotPath(target, best);
+        std::error_code ec;
         // The new file is complete before the old one goes. It waits outside
         // exefs/, where LayeredFS would show it to Loader.
         const fs::path temporary = target / "locale-switcher.tmp";
@@ -187,6 +253,14 @@ bool OverrideStore::save(const std::vector<std::uint64_t>& ids, const LocaleOver
             fs::remove(temporary, ec);
             return false;
         }
+        // One of ours can be in another slot, where an earlier version put it.
+        for (int slot = 0; slot < SlotCount; slot++) {
+            const fs::path old = slotPath(target, slot);
+            if (slot != best && parse(readFile(old)) && !fs::remove(old, ec)) {
+                error = old.string();
+                return false;
+            }
+        }
     }
     return true;
 }
@@ -194,7 +268,7 @@ bool OverrideStore::save(const std::vector<std::uint64_t>& ids, const LocaleOver
 bool OverrideStore::resetFolder(const fs::path& folder)
 {
     bool ok = true;
-    for (int slot = LastSlot; slot >= FirstSlot; slot--) {
+    for (int slot = 0; slot < SlotCount; slot++) {
         const fs::path path = slotPath(folder, slot);
         std::error_code ec;
         if (parse(readFile(path)) && !fs::remove(path, ec))

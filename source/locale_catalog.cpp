@@ -6,27 +6,27 @@ namespace locale_catalog {
 const std::vector<Language>& languages()
 {
     static const std::vector<Language> list {
-        { "en-US", "American English", 0, true },
-        { "en-GB", "British English", 1, true },
-        { "ja", "日本語", 2, true },
-        { "fr", "Français", 3, true },
-        { "fr-CA", "Français (Canada)", 9, true },
-        { "de", "Deutsch", 4, true },
-        { "it", "Italiano", 7, true },
-        { "es", "Español", 6, true },
-        { "es-419", "Español (Latinoamérica)", 5, true },
-        { "nl", "Nederlands", 8, true },
-        { "pt", "Português", 10, true },
-        { "pt-BR", "Português (Brasil)", 15, true },
-        { "ru", "Русский", 11, true },
-        { "ko", "한국어", 12, true },
-        { "zh-Hans", "简体中文", 14, true },
-        { "zh-Hant", "繁體中文", 13, true },
-        { "zh-CN", "简体中文", 14, false },
-        { "zh-TW", "繁體中文", 13, false },
+        { "en-US", "American English", 0, true, "AmericanEnglish" },
+        { "en-GB", "British English", 1, true, "BritishEnglish" },
+        { "ja", "日本語", 2, true, "Japanese" },
+        { "fr", "Français", 3, true, "French" },
+        { "fr-CA", "Français (Canada)", 9, true, "CanadianFrench" },
+        { "de", "Deutsch", 4, true, "German" },
+        { "it", "Italiano", 7, true, "Italian" },
+        { "es", "Español", 6, true, "Spanish" },
+        { "es-419", "Español (Latinoamérica)", 5, true, "LatinAmericanSpanish" },
+        { "nl", "Nederlands", 8, true, "Dutch" },
+        { "pt", "Português", 10, true, "Portuguese" },
+        { "pt-BR", "Português (Brasil)", 15, true, "BrazilianPortuguese" },
+        { "ru", "Русский", 11, true, "Russian" },
+        { "ko", "한국어", 12, true, "Korean" },
+        { "zh-Hans", "简体中文", 14, true, "SimplifiedChinese" },
+        { "zh-Hant", "繁體中文", 13, true, "TraditionalChinese" },
+        { "zh-CN", "简体中文", 14, false, "SimplifiedChinese" },
+        { "zh-TW", "繁體中文", 13, false, "TraditionalChinese" },
         // New on Switch 2.
-        { "pl", "Polski", 16, true },
-        { "th", "Thai", 17, true }, // The system's shared fonts have no Thai.
+        { "pl", "Polski", 16, true, "Polish" },
+        { "th", "Thai", 17, true, "Thai" }, // The system's shared fonts have no Thai.
     };
     return list;
 }

@@ -50,6 +50,7 @@ static void testCatalog()
         }
     }
     CHECK(titles == 0x3ffff);
+    CHECK(!std::strcmp(findLanguage("zh-CN")->icon, findLanguage("zh-Hans")->icon));
     for (int value = 0; value < 6; value++)
         CHECK(findRegion(value));
     CHECK(!findRegion(-1) && !findRegion(6));
@@ -77,8 +78,8 @@ static void testStore(const std::vector<std::uint8_t>& module, const fs::path& s
     locale.language = "es-419";
     locale.desired_language = "es";
     CHECK(store.save(ids, locale, error));
-    const fs::path first = root / "0100f2c0115b6000" / "exefs" / "subsdk9";
-    CHECK(fs::exists(first) && fs::exists(root / "0400f2c0115b6000" / "exefs" / "subsdk9"));
+    const fs::path first = root / "0100f2c0115b6000" / "exefs" / "subsdk7";
+    CHECK(fs::exists(first) && fs::exists(root / "0400f2c0115b6000" / "exefs" / "subsdk7"));
     auto loaded = store.load(ids);
     CHECK(loaded && loaded->language == "es-419" && loaded->desired_language == "es" && loaded->region == -1);
 
@@ -104,25 +105,30 @@ static void testStore(const std::vector<std::uint8_t>& module, const fs::path& s
     // Other mods' files are never replaced or removed.
     const fs::path modded = root / "0400f2c0115b6000";
     write(modded / "exefs" / "subsdk9", "NSO0 someone else's");
+    write(modded / "exefs" / "subsdk7", "NSO0 someone else's too");
     write(modded / "romfs" / "text.bin", "mod");
     CHECK(store.save(ids, locale, error));
-    CHECK(read(modded / "exefs" / "subsdk9") == "NSO0 someone else's" && fs::exists(modded / "exefs" / "subsdk8"));
-    CHECK(store.load({ 0x0400f2c0115b6000 }));
-    // The other mod goes: the override stays in its slot instead of doubling.
-    fs::remove(modded / "exefs" / "subsdk9");
-    CHECK(store.save(ids, locale, error) && !fs::exists(modded / "exefs" / "subsdk9"));
-    write(modded / "exefs" / "subsdk9", "NSO0 someone else's");
+    CHECK(read(modded / "exefs" / "subsdk7") == "NSO0 someone else's too" && fs::exists(modded / "exefs" / "subsdk6"));
+    CHECK(store.load({ 0x0400f2c0115b6000 }) && store.isWellPlaced(ids));
+    // The other mod goes: the override moves, and does not double.
+    fs::remove(modded / "exefs" / "subsdk7");
+    CHECK(!store.isWellPlaced(ids) && store.save(ids, locale, error) && store.isWellPlaced(ids));
+    CHECK(fs::exists(modded / "exefs" / "subsdk7") && !fs::exists(modded / "exefs" / "subsdk6"));
     write(root / "not-an-id" / "exefs" / "subsdk9", read(first));
     CHECK(store.resetAll() && !store.load(ids));
     CHECK(read(modded / "exefs" / "subsdk9") == "NSO0 someone else's" && read(modded / "romfs" / "text.bin") == "mod");
     CHECK(!fs::exists(root / "0100f2c0115b6000") && fs::exists(root / "not-an-id" / "exefs" / "subsdk9"));
 
     // No slot left: a failure that changes nothing.
-    for (int slot = 6; slot < 9; slot++)
+    for (int slot = 6; slot < 9; slot++) // subsdk9 is there already.
         write(modded / "exefs" / ("subsdk" + std::to_string(slot)), "NSO0 other");
     error.clear();
     CHECK(!store.save({ 0x0400f2c0115b6000 }, locale, error) && !error.empty());
     CHECK(std::distance(fs::directory_iterator(modded / "exefs"), {}) == 4);
+    // With the game's own modules known, a lower one will do.
+    store.setGameModules(0x0400f2c0115b6000, 1 << 0 | 1 << 1 | 1 << 5);
+    CHECK(store.save({ 0x0400f2c0115b6000 }, locale, error) && fs::exists(modded / "exefs" / "subsdk4"));
+    CHECK(store.reset({ 0x0400f2c0115b6000 }) && !fs::exists(modded / "exefs" / "subsdk4"));
 
     // A missing or unusable template is reported, not written.
     OverrideStore broken(root, { 'N', 'S', 'O', '0' });
@@ -131,13 +137,92 @@ static void testStore(const std::vector<std::uint8_t>& module, const fs::path& s
     fs::remove_all(scratch);
 }
 
+/// A PFS0 like a mod's exefs.nsp.
+static std::string package(const std::vector<std::string>& names)
+{
+    std::string entries, strings;
+    const auto number = [](std::uint64_t value, int bytes) {
+        std::string text;
+        for (int i = 0; i < bytes; i++)
+            text += static_cast<char>(value >> 8 * i);
+        return text;
+    };
+    for (const auto& name : names) {
+        entries += number(0, 8) + number(4, 8) + number(strings.size(), 4) + number(0, 4);
+        strings += name + '\0';
+    }
+    return "PFS0" + number(names.size(), 4) + number(strings.size(), 4) + number(0, 4) + entries + strings + "data";
+}
+
+static void testSharedFolders(const std::vector<std::uint8_t>& module, const fs::path& scratch)
+{
+    const std::uint64_t id = 0x0400486024dec000;
+    const fs::path folder = scratch / "0400486024dec000", exefs = folder / "exefs";
+    LocaleOverride locale;
+    locale.language = locale.desired_language = "ja";
+    std::string error;
+    const auto slotFor = [&](OverrideStore& store) {
+        int found = -1;
+        CHECK(store.save({ id }, locale, error) && store.isWellPlaced({ id }) && store.load({ id }));
+        for (int slot = 0; slot < 10; slot++)
+            if (OverrideStore::parse([&] { const auto text = read(exefs / ("subsdk" + std::to_string(slot)));
+                    return std::vector<std::uint8_t>(text.begin(), text.end()); }())) {
+                CHECK(found == -1);
+                found = slot;
+            }
+        return found;
+    };
+
+    fs::remove_all(scratch);
+    OverrideStore store(scratch, module);
+    CHECK(slotFor(store) == 7);
+
+    // A package's modules are the mod's as much as loose files are.
+    write(folder / "exefs.nsp", package({ "main", "subsdk7", "subsdk9" }));
+    CHECK(!store.isWellPlaced({ id }) && slotFor(store) == 6);
+    write(folder / "exefs.nsp", package({ "main", "subsdk6", "subsdk7", "subsdk8", "subsdk9" }));
+    CHECK(!store.save({ id }, locale, error));
+    write(folder / "exefs.nsp", package({ "subsdk", "subsdk77", "xsubsdk7" }));
+    CHECK(slotFor(store) == 7);
+    // Packages that are not whole do no harm. LayeredFS does not use them.
+    for (const std::string& broken : { std::string("PFS0"), std::string("PFS0\xff\xff\xff\xff\xff\xff\xff\xff\0\0\0\0", 16),
+             package({ "subsdk7" }).substr(0, 40), std::string() }) {
+        write(folder / "exefs.nsp", broken);
+        CHECK(slotFor(store) == 7);
+    }
+    fs::remove(folder / "exefs.nsp");
+
+    // The game's own modules, and those that a mod hides, keep their numbers.
+    store.setGameModules(id, 0xff);
+    CHECK(slotFor(store) == 8);
+    write(exefs / "subsdk8.stub", "");
+    CHECK(slotFor(store) == 9);
+    fs::remove(exefs / "subsdk8.stub");
+    store.setGameModules(id, 0);
+
+    // An override of version 2.0, which was in subsdk9, moves out of the way.
+    CHECK(store.reset({ id }));
+    const auto stamped = store.stamp(locale);
+    write(exefs / "subsdk9", { stamped.begin(), stamped.end() });
+    CHECK(store.load({ id }) && !store.isWellPlaced({ id }) && slotFor(store) == 7);
+    CHECK(!fs::exists(exefs / "subsdk9"));
+    // A mod that is copied over it later takes nothing away.
+    write(exefs / "subsdk9", "NSO0 a mod's");
+    CHECK(store.load({ id }) && store.isWellPlaced({ id }) && store.reset({ id }));
+    CHECK(read(exefs / "subsdk9") == "NSO0 a mod's");
+    fs::remove_all(scratch);
+}
+
 static void testTitles()
 {
     std::uint8_t titles[title_name::TitlesSize] = {};
-    CHECK(title_name::read(titles, false, 0).empty());
+    CHECK(title_name::read(titles, false, { 0 }).empty());
     std::strcpy(reinterpret_cast<char*>(titles + 2 * 0x300), "ゲーム");
-    CHECK(title_name::read(titles, false, 2) == "ゲーム" && title_name::read(titles, false, 0) == "ゲーム");
-    CHECK(title_name::read(titles, false, 17) == "ゲーム" && title_name::read(titles, false, -1) == "ゲーム");
+    CHECK(title_name::read(titles, false, { 2 }) == "ゲーム" && title_name::read(titles, false, { 0 }) == "ゲーム");
+    std::strcpy(reinterpret_cast<char*>(titles + 5 * 0x300), "Juego");
+    CHECK(title_name::read(titles, false, { 5, 2 }) == "Juego" && title_name::read(titles, false, { -1, 2 }) == "ゲーム");
+    CHECK(title_name::read(titles, false, { 4, 5 }) == "Juego");
+    CHECK(title_name::read(titles, false, { 17 }) == "ゲーム" && title_name::read(titles, false, { -1 }) == "ゲーム");
 
     std::vector<std::uint8_t> all(32 * 0x300);
     std::strcpy(reinterpret_cast<char*>(&all[0]), "Game");
@@ -153,11 +238,11 @@ static void testTitles()
     packed[0] = stream.total_out & 0xff;
     packed[1] = stream.total_out >> 8;
     deflateEnd(&stream);
-    CHECK(title_name::read(packed, true, 16) == "Gra" && title_name::read(packed, true, 3) == "Game");
+    CHECK(title_name::read(packed, true, { 16 }) == "Gra" && title_name::read(packed, true, { 3 }) == "Game");
     std::memset(packed + 2, 0xff, 16);
-    CHECK(title_name::read(packed, true, 0).empty());
+    CHECK(title_name::read(packed, true, { 0 }).empty());
     packed[0] = packed[1] = 0xff;
-    CHECK(title_name::read(packed, true, 0).empty());
+    CHECK(title_name::read(packed, true, { 0 }).empty());
 }
 
 int main(int argc, char** argv)
@@ -177,6 +262,7 @@ int main(int argc, char** argv)
     const auto text = read(argv[1]);
     testCatalog();
     testStore({ text.begin(), text.end() }, argv[2]);
+    testSharedFolders({ text.begin(), text.end() }, argv[2]);
     testTitles();
     std::printf(failures ? "%d checks failed\n" : "core: all checks passed\n", failures);
     return failures != 0;
