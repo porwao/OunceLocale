@@ -1,5 +1,5 @@
 {
-  "main" : {
+  "main": {
     "all_games_label": "全てのゲーム",
     "edited_games_label": "編集された設定",
     "about": "このアプリについて",
@@ -7,8 +7,8 @@
   },
   "about": {
     "disclaimers": "免責事項",
-    "copyright": "NX Locale SwitcherはGPL-3.0の下でライセンスされています\n\u00a9 2021 HamletDuFromage",
-    "donate": "\ue016 アプリが気に入りましたか? 私を支援するために寄付を検討してください: 'https://git.io/donate_homlet'"
+    "copyright": "Ounce Locale SwitcherはGPL-3.0の下でライセンスされています\n© 2021 HamletDuFromage\nSwitch 2 (kaiHEN) port",
+    "donate": " アプリが気に入りましたか? 私を支援するために寄付を検討してください: 'https://git.io/donate_homlet'"
   },
   "list": {
     "edit_locale": "ロケールを編集",
@@ -37,8 +37,7 @@
     "usa": "北米 (usa)",
     "eur": "ヨーロッパ (eur)",
     "aus": "オーストラリア (aus)",
-    "chn": "中国 (chn)",
-    "kor": "韓国 (kor)",
-    "twn": "台湾 (twn)"
+    "htk": "香港・台湾・韓国 (htk)",
+    "chn": "中国 (chn)"
   }
 }

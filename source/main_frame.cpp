@@ -2,14 +2,24 @@
 #include "about_tab.hpp"
 #include "tools_list.hpp"
 #include <switch.h>
-#include <filesystem>
-#include <SimpleIniParser.hpp>
+#include <locale_catalog.hpp>
+#include <memory>
+#include <title_name.hpp>
 #include <utils.hpp>
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
 constexpr u32 MaxTitleCount = 64000;
+
+static_assert(sizeof(NacpLanguageEntryData) == title_name::TitlesSize);
+
+/// The system language's place in a game's title list.
+static int systemTitle()
+{
+    const auto* language = locale_catalog::findLanguage(i18n::getCurrentLocale());
+    return language ? language->title : 0;
+}
 
 MainFrame::MainFrame() : TabFrame()
 {
@@ -46,84 +56,41 @@ void MainFrame::PopulatePage()
 
 void MainFrame::PopulateLists()
 {
-    NsApplicationRecord *records = new NsApplicationRecord[MaxTitleCount];
-    NsApplicationControlData *controlData = NULL;
-    NacpLanguageEntry *langEntry = NULL;
-    uint64_t tid = 0;
+    std::vector<NsApplicationRecord> records(MaxTitleCount);
+    s32 recordCount = 0;
+    const Result rc = nsListApplicationRecord(records.data(), MaxTitleCount, 0, &recordCount);
+    if (R_FAILED(rc))
+        brls::Logger::error("Cannot list the games ({:#x})", rc);
 
-    Result rc;
-    int recordCount = 0;
-    size_t controlSize = 0;
-
-    rc = nsListApplicationRecord(records, MaxTitleCount, 0, &recordCount);
+    const int preferred = systemTitle();
+    auto controlData = std::make_unique<NsApplicationControlData>();
     for (s32 i = 0; i < recordCount; i++)
     {
-        controlSize = 0;
-        free(controlData);
-        controlData = (NsApplicationControlData *)malloc(sizeof(NsApplicationControlData));
+        Game game;
+        game.id = records[i].application_id;
 
-        if (controlData == NULL)
-            continue;
-        else
-            memset(controlData, 0, sizeof(NsApplicationControlData));
-
-        tid = records[i].application_id;
-
-        rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, tid, controlData, sizeof(NsApplicationControlData), &controlSize);
-        if (R_FAILED(rc))
-            continue;
-
-        if (controlSize < sizeof(controlData->nacp))
-            continue;
-
-        rc = nacpGetLanguageEntry(&controlData->nacp, &langEntry);
-        if (R_FAILED(rc))
-            continue;
-
-        if (!langEntry->name)
-            continue;
-
-        std::string tidstr = fmt::format("{:016X}", tid);
-        this->allGames->AddEntry(std::string(langEntry->name), tidstr, "", "", controlData->icon, sizeof(controlData->icon));
-        std::string iniFile = util::ams_contents + tidstr + "/config.ini";
-        if (std::filesystem::exists(iniFile))
+        *controlData = {};
+        u64 controlSize = 0;
+        const Result controlRc = nsGetApplicationControlData(NsApplicationControlSource_Storage, game.id,
+            controlData.get(), sizeof(NsApplicationControlData), &controlSize);
+        if (R_SUCCEEDED(controlRc) && controlSize >= sizeof(NacpStruct))
         {
-            std::string region;
-            std::string language;
-            bool edited = false;
-            simpleIniParser::Ini *ini = simpleIniParser::Ini::parseFile(iniFile);
-            for (auto const &section : ini->sections)
-            {
-                if (section->type != simpleIniParser::IniSectionType::Section)
-                    continue;
-
-                if (section->value == "override_config")
-                {
-                    for (auto const &option : section->options)
-                    {
-                        if (option->key == "override_language")
-                        {
-                            language = option->value;
-                            edited = true;
-                        }
-                        if (option->key == "override_region")
-                        {
-                            region = option->value;
-                            edited = true;
-                        }
-                    }
-                    break;
-                }
-            }
-            delete ini;
-            if (edited)
-            {
-                this->editedGames->AddEntry(
-                    std::string(langEntry->name), tidstr,
-                    language, region,
-                    controlData->icon, sizeof(controlData->icon));
-            }
+            const NacpStruct& nacp = controlData->nacp;
+            game.name = title_name::read(reinterpret_cast<const u8 (&)[title_name::TitlesSize]>(nacp.lang_data),
+                nacp.titles_data_format == 1, preferred);
+            game.supported_languages = nacp.supported_language_flag;
+            const size_t iconSize = std::min<size_t>(controlSize - sizeof(NacpStruct), sizeof(controlData->icon));
+            game.icon.assign(controlData->icon, controlData->icon + iconSize);
         }
+        else
+            brls::Logger::error("{:016x}: cannot read the control data ({:#x})", game.id, controlRc);
+        // Still list a game that cannot be named: its override works all the same.
+        if (game.name.empty())
+            game.name = fmt::format("{:016X}", game.id);
+
+        const auto locale = util::overrides().load(OverrideStore::folderIds(game.id));
+        this->allGames->AddEntry(game, LocaleOverride());
+        if (locale)
+            this->editedGames->AddEntry(game, *locale);
     }
-    delete[] records;
 }

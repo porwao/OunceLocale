@@ -1,5 +1,5 @@
 {
-  "main" : {
+  "main": {
     "all_games_label": "所有游戏",
     "edited_games_label": "编辑配置",
     "about": "关于",
@@ -7,8 +7,8 @@
   },
   "about": {
     "disclaimers": "免责声明",
-    "copyright": "NX Locale Switcher 基于 GPL-3.0 协议授权\n\u00a9 2021 HamletDuFromage",
-    "donate": "\ue016 喜欢这个应用程序吗？请考虑捐款以支持我：'https://git.io/donate_homlet'"
+    "copyright": "Ounce Locale Switcher 基于 GPL-3.0 协议授权\n© 2021 HamletDuFromage\nSwitch 2 (kaiHEN) port",
+    "donate": " 喜欢这个应用程序吗？请考虑捐款以支持我：'https://git.io/donate_homlet'"
   },
   "list": {
     "edit_locale": "编辑语言环境",
@@ -37,8 +37,7 @@
     "usa": "北美 (usa)",
     "eur": "欧洲 (eur)",
     "aus": "澳大利亚 (aus)",
-    "chn": "中国大陆 (chn)",
-    "kor": "韩国 (kor)",
-    "twn": "港台 (twn)"
+    "htk": "港台、韩国 (htk)",
+    "chn": "中国大陆 (chn)"
   }
 }

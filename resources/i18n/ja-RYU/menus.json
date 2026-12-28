@@ -1,5 +1,5 @@
 {
-  "main" : {
+  "main": {
     "all_games_label": "まじりぬゲーム",
     "edited_games_label": "編集さったる設定",
     "about": "くぬアプリにちいてぃ",
@@ -7,8 +7,8 @@
   },
   "about": {
     "disclaimers": "免責事項",
-    "copyright": "NX Locale SwitcherーGPL-3.0ぬしちゃうぅてぃライセンスさりとーいびーん\n\u00a9 2021 HamletDuFromage",
-    "donate": "\ue016 アプリぬ気に入やびたが? わん支援すんでぃ寄付検討しみそーれー: 'https://git.io/donate_homlet'"
+    "copyright": "Ounce Locale SwitcherーGPL-3.0ぬしちゃうぅてぃライセンスさりとーいびーん\n© 2021 HamletDuFromage\nSwitch 2 (kaiHEN) port",
+    "donate": " アプリぬ気に入やびたが? わん支援すんでぃ寄付検討しみそーれー: 'https://git.io/donate_homlet'"
   },
   "list": {
     "edit_locale": "ロケール編集",
@@ -37,8 +37,7 @@
     "usa": "北米 (usa)",
     "eur": "ヨーロッパ (eur)",
     "aus": "オーストラリア (aus)",
-    "chn": "中国 (chn)",
-    "kor": "韓国 (kor)",
-    "twn": "台湾 (twn)"
+    "htk": "香港・台湾・韓国 (htk)",
+    "chn": "中国 (chn)"
   }
 }

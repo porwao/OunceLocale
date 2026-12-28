@@ -6,3 +6,5 @@ build/
 *.nacp
 *.nro
 *.zip
+resources/locale_module.nso
+__pycache__/

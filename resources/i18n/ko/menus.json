@@ -1,5 +1,5 @@
 {
-  "main" : {
+  "main": {
     "all_games_label": "모든 게임",
     "edited_games_label": "편집된 구성",
     "about": "정보",
@@ -7,8 +7,8 @@
   },
   "about": {
     "disclaimers": "면책 조항",
-    "copyright": "NX Locale 전환기는 GPL-3.0에 따라 라이센스가 부여됩니다.\n\u00a9 2021 HamletDuFromage",
-    "donate": "\ue016  앱이 마음에 드나요? 내 노력을 지원하기 위해 기부하는 것을 고려해 주세요: 'https://git.io/donate_homlet'"
+    "copyright": "Ounce Locale 전환기는 GPL-3.0에 따라 라이센스가 부여됩니다.\n© 2021 HamletDuFromage\nSwitch 2 (kaiHEN) port",
+    "donate": "  앱이 마음에 드나요? 내 노력을 지원하기 위해 기부하는 것을 고려해 주세요: 'https://git.io/donate_homlet'"
   },
   "list": {
     "edit_locale": "지역 편집",
@@ -37,8 +37,7 @@
     "usa": "북미 (usa)",
     "eur": "유럽 (eur)",
     "aus": "호주 (aus)",
-    "chn": "중국 (chn)",
-    "kor": "한국 (kor)",
-    "twn": "대만 (twn)"
+    "htk": "홍콩, 대만, 한국 (htk)",
+    "chn": "중국 (chn)"
   }
 }

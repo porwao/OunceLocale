@@ -1,5 +1,5 @@
 {
-  "main" : {
+  "main": {
     "all_games_label": "All games",
     "edited_games_label": "Edited configs",
     "about": "About",
@@ -7,8 +7,8 @@
   },
   "about": {
     "disclaimers": "Disclaimers",
-    "copyright": "NX Locale Switcher is licensed under GPL-3.0\n\u00a9 2021 HamletDuFromage",
-    "donate": "\ue016  Like the app? Consider donating to support my efforts: 'https://git.io/donate_homlet'"
+    "copyright": "Ounce Locale Switcher is licensed under GPL-3.0\n© 2021 HamletDuFromage\nSwitch 2 (kaiHEN) port",
+    "donate": "  Like the app? Consider donating to support my efforts: 'https://git.io/donate_homlet'"
   },
   "list": {
     "edit_locale": "Edit locale",
@@ -20,25 +20,31 @@
     "settings_cleared": "Locale changes have been cleared",
     "language": "Language",
     "region": "Region",
-    "tools": "Tools"
+    "tools": "Tools",
+    "is_32bit": "This is a 32-bit game. The module that changes a game's locale is 64-bit code, and the game would not start with it.",
+    "unknown_program": "The app could not check whether this game is 64-bit. A 32-bit game will not start with a changed locale until you reset it here. Continue?",
+    "save_failed": "The SD card could not be changed: {}"
   },
   "tools": {
     "reset_all": "Reset all locales to system default",
     "reload": "Reload game list"
   },
   "common": {
-    "all_done": "All done!"
+    "all_done": "All done!",
+    "cancel": "Cancel",
+    "continue": "Continue"
   },
   "language": {
-    "system_default": "System default"
+    "system_default": "System default",
+    "not_listed": "Not listed by this game",
+    "may_not_apply": "The game does not list this language, so it may stay in the one it picks itself."
   },
   "region": {
     "jpn": "Japan (jpn)",
     "usa": "North America (usa)",
     "eur": "Europe (eur)",
     "aus": "Australia (aus)",
-    "chn": "China (chn)",
-    "kor": "Korea (kor)",
-    "twn": "Taiwan (twn)"
+    "htk": "HK, Taiwan, Korea (htk)",
+    "chn": "China (chn)"
   }
 }

@@ -1,34 +1,97 @@
-# NX Locale Switcher
+# Ounce Locale Switcher
 
-![releases](https://img.shields.io/github/downloads/HamletDuFromage/nx-locale-switcher/total)
-![GitHub Workflow Status](https://img.shields.io/github/workflow/status/HamletDuFromage/nx-locale-switcher/Build%20NX%20Locale%20Switcher)
-![tag](https://img.shields.io/github/v/release/HamletDuFromage/nx-locale-switcher)
+Change the language and region of single games on a Switch 2 that runs
+[kaiHEN](https://github.com/ouncebrew/kaihen), from the console.
 
-<a href="https://liberapay.com/HamletDuFromage/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>
-[![btc](https://img.shields.io/badge/BTC-1CoFc1bY5AHLP6Noe1zmqnJnp7ZWBxyo79-yellow)](https://github.com/HamletDuFromage/nx-locale-switcher#like-the-app)
-[![eth](https://img.shields.io/badge/ETH-0xf68f568e21a15934e0e9a6949288c3ca009140ba-purple)](https://github.com/HamletDuFromage/nx-locale-switcher#like-the-app)
+This is a fork of [NX Locale Switcher](https://github.com/HamletDuFromage/nx-locale-switcher)
+by HamletDuFromage, ported to the Switch 2 (Ounce).
 
-<p align="center">
-<img src = "https://raw.githubusercontent.com/HamletDuFromage/nx-locale-switcher/master/icon.jpg"\><br>
-</p>
+> **Not yet tested on a console.** It builds, and its tests pass, on a PC only
+> (see [Testing](#testing)). kaiHEN itself is a work in progress that gives
+> homebrew access to the whole system.
 
-A Nintendo Switch homebrew app that allows you to change the language and region of your games on a per-title basis, directly from your console. 
-This makes use of Atmosphère's [per-game settings overriding](https://github.com/Atmosphere-NX/Atmosphere/releases/tag/0.8.10). As such, this **WILL NOT** work on any other CFW.
+## Install
 
-## How to install
-Copy the `nx-locale-switcher.nro` executable to `/switch/` on your sdcard.
+1. Copy `ounce-locale-switcher.nro` to `/switch/` on the SD card.
+2. Start hbmenu (hold R while you open a game) and open the app.
+3. Choose a game, then a language, a region or both.
+4. Close the game if it is open, and start it again.
 
-## Screenshots
-![ss](https://user-images.githubusercontent.com/61667930/111052308-fefecf80-8459-11eb-9287-f5ff909ff634.jpg)
+*Reset locale settings* takes a game back to the system's settings, and
+*Reset all locales* does so for every game.
 
-![ss](https://user-images.githubusercontent.com/61667930/111052303-fa3a1b80-8459-11eb-9ab9-7526eb2dbe3c.jpg)
+It needs kaiHEN's LayeredFS, which is on by default. With `enabled = 0` under
+`[layeredfs]` in `/kaihen/config/kaihen.ini`, games ignore the changes.
 
-## Special thanks
-- [natinusala](https://github.com/natinusala) for the Borealis library.
-- [Nichole Mattera](https://github.com/NicholeMattera) for the Simple-INI-Parser library.
+## How it works
 
-### Like the app?
-- Liberapay : <a href="https://liberapay.com/HamletDuFromage/donate"><img alt="Donate using Liberapay" src="https://liberapay.com/assets/widgets/donate.svg"></a>
-- BTC: 1CoFc1bY5AHLP6Noe1zmqnJnp7ZWBxyo79
-- ETH: 0xf68f568e21a15934e0e9a6949288c3ca009140ba
-- CHAINLINK: 0xf68f568e21a15934e0e9a6949288c3ca009140ba
+The original writes a setting that Atmosphère reads. kaiHEN has no such setting,
+so this port brings its own: a small module that LayeredFS loads with the game.
+
+The app stamps the locale that you choose into a copy of the module and saves it
+as one more `subsdk` in the game's folder, `/kaihen/contents/<ID>/exefs/`. When
+the game starts, the module points the game's calls to these SDK functions at
+its own answers, and then does nothing more:
+
+| Function | Answer |
+| --- | --- |
+| `nn::oe::GetDesiredLanguage` | the language, if the game lists it, or a variant that it lists |
+| `nn::settings::GetLanguageCode` | the language |
+| `nn::oe::GetRegionCode`, `nn::settings::system::GetRegionCode` | the region |
+
+Nothing runs in the background, and the system's own settings do not change.
+Files of other mods are never replaced or removed. If a game does not start with
+a changed locale, reset it in the app, or delete its `subsdk6` to `subsdk9` that
+the app made (about 3 KB each).
+
+A Switch 1 game gets the module in two folders, its own ID and the same ID
+starting with `04`, when both exist: with a Switch 2 Edition it runs as the latter.
+
+### Limits
+
+- 32-bit games cannot load the module. The app checks, and does not offer them.
+- Text that a game does not contain cannot appear: many games ship other
+  languages in other regions' versions.
+- A game that asks for its language from code that it loads later (an NRO), or
+  that reads the system's settings without the SDK, still sees the system's.
+
+## Build
+
+With [devkitPro](https://devkitpro.org/wiki/Getting_Started) and
+[ounce-devkit](https://github.com/ouncebrew/ounce-devkit) installed, and
+`switch-glfw`, `switch-glad`, `switch-glm` and `switch-zlib` from devkitPro:
+
+```sh
+git clone --recurse-submodules <this repository>
+make
+```
+
+GitHub Actions does the same in devkitPro's image for every push. Pushing a tag
+such as `v2.0.0` publishes a release.
+
+## Testing
+
+```sh
+make && make -C tests/fixtures
+pip install -r tests/requirements.txt
+sh tests/run.sh
+```
+
+- `tests/test_core.cpp` tests the app's logic: languages, titles, and the files
+  that it writes and removes.
+- `tests/test_module.py` runs the real module in an emulated ARM64 process. It
+  links the module with a stand-in game and SDK as the console's `rtld` does,
+  then checks which locale the game sees.
+
+Neither covers the console's own services, kaiHEN or a real game.
+
+## Credits
+
+- [HamletDuFromage](https://github.com/HamletDuFromage) for NX Locale Switcher,
+  and [natinusala](https://github.com/natinusala) for the Borealis library.
+- [ouncebrew](https://github.com/ouncebrew) for kaiHEN, libounce and OunceVK.
+- [SciresM and Atmosphère](https://github.com/Atmosphere-NX/Atmosphere), whose
+  per-game locale this imitates; [oss-rtld](https://github.com/Thog/oss-rtld) and
+  [SaltyNX](https://github.com/masagrator/SaltyNX) for how games are linked.
+
+GPL-3.0, like the original (`LICENSE`).

@@ -1,100 +1,167 @@
 #include <games_list.hpp>
-#include <SimpleIniParser.hpp>
-#include <filesystem>
-#include <fstream>
-#include <set>
+#include <locale_catalog.hpp>
+#include <memory>
+#include <program_info.hpp>
 #include <utils.hpp>
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
-GamesList::GamesList() :
-    brls::List()
+static std::string regionName(const locale_catalog::Region& region)
 {
-
+    return i18n::getStr(std::string("menus/region/") + region.key);
 }
 
-void GamesList::AddEntry(std::string name, std::string tid, std::string language, std::string region, unsigned char* icon, size_t icon_size) {
-    listItem = new brls::ListItem(name, "", 
-        language.empty() && region.empty() ? tid : 
-            (language.empty() ? fmt::format("{0}        ({1})",tid, region) : 
-                (region.empty() ? fmt::format("{0}        ({1})",tid, language) : 
-                    fmt::format("{0}        ({1} | {2})",tid, language, region)
-    )));
-    if(icon_size)
-        listItem->setThumbnail(icon, icon_size);
+/// The items of a list of which one is chosen.
+using Choices = std::shared_ptr<std::vector<brls::ListItem*>>;
 
-    listItem->registerAction("menus/list/edit_locale"_i18n, brls::Key::A, [this, tid] { 
-        PopupMenu(tid);
+static void check(const Choices& choices, const brls::ListItem* chosen)
+{
+    for (auto* item : *choices)
+        item->setChecked(item == chosen);
+}
+
+static std::string localeSummary(const LocaleOverride& locale)
+{
+    std::string text = locale.language;
+    if (const auto* region = locale_catalog::findRegion(locale.region))
+        text += (text.empty() ? "" : " | ") + std::string(region->key);
+    return text;
+}
+
+void GamesList::AddEntry(const Game& game, const LocaleOverride& locale)
+{
+    std::string details = fmt::format("{:016X}", game.id);
+    if (!locale.empty())
+        details += fmt::format("        ({})", localeSummary(locale));
+
+    auto* item = new brls::ListItem(game.name, "", details);
+    if (!game.icon.empty())
+        item->setThumbnail(const_cast<unsigned char*>(game.icon.data()), game.icon.size());
+
+    Game info = game;
+    info.icon.clear();
+    item->registerAction("menus/list/edit_locale"_i18n, brls::Key::A, [this, info] {
+        EditGame(info);
         return true;
     });
-    this->addView(listItem);
+    this->addView(item);
     empty = false;
 }
 
-void GamesList::PopupMenu(std::string tid) {
-    brls::TabFrame* appView = new brls::TabFrame();
+void GamesList::EditGame(const Game& game)
+{
+    const auto folders = OverrideStore::folderIds(game.id);
+    const auto targets = program_info::inspect(folders);
+    if (!targets.ids.empty()) {
+        PopupMenu(game, targets.ids);
+    } else if (targets.has_32bit) {
+        // The module would keep the game from starting. Clear any that is there.
+        util::overrides().reset(folders);
+        util::showDialog("menus/list/is_32bit"_i18n);
+    } else {
+        util::showConfirmation("menus/list/unknown_program"_i18n, [this, game, folders] {
+            PopupMenu(game, folders);
+        });
+    }
+}
 
-    brls::List* languageList = new brls::List();
-    
-    brls::ListItem* languageItem = new brls::ListItem(fmt::format("menus/language/system_default"_i18n, i18n::getCurrentLocale()));
-    languageItem->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, tid] {
-        SetOption(tid, "override_config", "override_language", i18n::getCurrentLocale());
-        util::showDialog("menus/list/set_language_to"_i18n + fmt::format("menus/language/system"_i18n, i18n::getCurrentLocale()));
+void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
+{
+    const auto current = util::overrides().load(folders).value_or(LocaleOverride());
+    const auto id = game.id;
+    const auto supported = game.supported_languages;
+    auto* appView = new brls::TabFrame();
+
+    auto* languageList = new brls::List();
+    const auto languageItems = std::make_shared<std::vector<brls::ListItem*>>();
+    auto* systemItem = new brls::ListItem("menus/language/system_default"_i18n);
+    systemItem->setChecked(current.language.empty());
+    systemItem->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, id, folders, supported, languageItems, systemItem] {
+        if (SetOption(id, folders, supported, [](LocaleOverride& locale) { locale.language.clear(); },
+                "menus/list/set_language_to"_i18n + "menus/language/system_default"_i18n))
+            check(languageItems, systemItem);
         return true;
     });
-    languageList->addView(languageItem);
-
-    for(const auto& language : languages) {
-        languageItem = new brls::ListItem(fmt::format(language.first, language.second));
-        languageItem->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, language, tid] {
-            SetOption(tid, "override_config", "override_language", language.second);
-            util::showDialog("menus/list/set_language_to"_i18n + language.first);
-            return true;
-        });
-        languageList->addView(languageItem);
+    languageItems->push_back(systemItem);
+    languageList->addView(systemItem);
+    // First the languages that the game lists, then the others.
+    for (const bool listed : { true, false }) {
+        bool first = true;
+        for (const auto& language : locale_catalog::languages()) {
+            if (locale_catalog::isListed(language.code, supported) != listed)
+                continue;
+            if (!listed && first)
+                languageList->addView(new brls::Header("menus/language/not_listed"_i18n));
+            first = false;
+            const std::string code = language.code;
+            const std::string name = fmt::format("{} ({})", language.name, code);
+            auto* item = new brls::ListItem(name);
+            item->setChecked(current.language == code);
+            item->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, id, folders, supported, languageItems, item, code, name] {
+                if (SetOption(id, folders, supported, [code](LocaleOverride& locale) { locale.language = code; },
+                        "menus/list/set_language_to"_i18n + name))
+                    check(languageItems, item);
+                return true;
+            });
+            languageItems->push_back(item);
+            languageList->addView(item);
+        }
     }
 
-    brls::List* regionList = new brls::List();
-    for(const auto& region : regions) {
-        brls::ListItem* regionItem = new brls::ListItem(region.first);
-        regionItem->registerAction("menus/list/select_region"_i18n, brls::Key::A, [this, region, tid] {
-            SetOption(tid, "override_config", "override_region", region.second);
-            util::showDialog("menus/list/set_region_to"_i18n + region.first);
+    auto* regionList = new brls::List();
+    const auto regionItems = std::make_shared<std::vector<brls::ListItem*>>();
+    const auto addRegion = [&](const std::string& name, std::int32_t value) {
+        auto* item = new brls::ListItem(name);
+        item->setChecked(current.region == value);
+        item->registerAction("menus/list/select_region"_i18n, brls::Key::A, [this, id, folders, supported, regionItems, item, name, value] {
+            if (SetOption(id, folders, supported, [value](LocaleOverride& locale) { locale.region = value; },
+                    "menus/list/set_region_to"_i18n + name))
+                check(regionItems, item);
             return true;
         });
-        regionList->addView(regionItem);
-    }
+        regionItems->push_back(item);
+        regionList->addView(item);
+    };
+    addRegion("menus/language/system_default"_i18n, -1);
+    for (const auto& region : locale_catalog::regions())
+        addRegion(regionName(region), region.value);
 
-    brls::List* toolsList = new brls::List();
-    brls::ListItem* toolItem = new brls::ListItem("menus/list/reset_settings"_i18n);
-    toolItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [this, tid] {
-        util::resetSettings(util::ams_contents + tid + "/config.ini");
-        util::showDialog("menus/list/settings_cleared"_i18n);
+    auto* toolsList = new brls::List();
+    auto* resetItem = new brls::ListItem("menus/list/reset_settings"_i18n);
+    resetItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id, languageItems, regionItems] {
+        const bool ok = util::overrides().reset(OverrideStore::folderIds(id));
+        if (ok) {
+            check(languageItems, languageItems->front());
+            check(regionItems, regionItems->front());
+        }
+        util::showDialog(ok ? "menus/list/settings_cleared"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root));
         return true;
     });
-    toolsList->addView(toolItem);
+    toolsList->addView(resetItem);
 
     appView->addTab("menus/list/language"_i18n, languageList);
     appView->addTab("menus/list/region"_i18n, regionList);
     appView->addTab("menus/list/tools"_i18n, toolsList);
-    brls::PopupFrame::open("menus/list/edit_locale"_i18n, appView, "", "");
+    brls::PopupFrame::open(game.name, appView, "", "");
 }
 
-void GamesList::SetOption(std::string tid, std::string section, std::string key, std::string value) {
-    std::string path(util::ams_contents + tid + "/config.ini");
-    util::createTree(path);
-    simpleIniParser::Ini *ini = simpleIniParser::Ini::parseOrCreateFile(path);
-    auto sec = ini->findOrCreateSection(section);
-    for (auto const &option : sec->options) {
-        if (option->key == key) {
-            option->value = value;
-            ini->writeToFile(path);
-            delete ini;
-            return;
-        }
+bool GamesList::SetOption(std::uint64_t id, const std::vector<std::uint64_t>& folders, std::uint32_t supported_languages,
+    const std::function<void(LocaleOverride&)>& change, const std::string& message)
+{
+    auto locale = util::overrides().load(folders).value_or(LocaleOverride());
+    change(locale);
+    locale.desired_language = locale_catalog::desiredLanguage(locale.language, supported_languages);
+    std::string error;
+    // An override goes to the programs that were found, but is removed from
+    // every folder: it may be from a time when they could not be told apart.
+    if (!util::overrides().save(locale.empty() ? OverrideStore::folderIds(id) : folders, locale, error)) {
+        util::showDialog(fmt::format("menus/list/save_failed"_i18n, error));
+        return false;
     }
-    sec->options.push_back(new simpleIniParser::IniOption(simpleIniParser::IniOptionType::Option, key, value));
-    ini->writeToFile(path);
-    delete ini;
+    if (!locale.language.empty() && locale.desired_language.empty())
+        util::showDialog(message + "\n\n" + "menus/language/may_not_apply"_i18n);
+    else
+        util::showDialog(message);
+    return true;
 }

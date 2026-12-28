@@ -1,60 +1,22 @@
 #include <utils.hpp>
-#include <filesystem>
-#include <SimpleIniParser.hpp>
-#include <set>
 #include <borealis.hpp>
+#include <fstream>
+#include <iterator>
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
 
 namespace util {
 
-    void createTree(std::string path) {
-        std::string delimiter = "/";
-        size_t pos = 0;
-        std::string token;
-        std::string directories("");
-        while ((pos = path.find(delimiter)) != std::string::npos) {
-            token = path.substr(0, pos);
-            directories += token + "/";
-            std::filesystem::create_directory(directories);
-            path.erase(0, pos + delimiter.length());
-        }
-    }
-
-    void resetSettings(std::string path) {
-        std::set<std::string> options{
-            "override_language",
-            "override_region"
-        };
-        if(std::filesystem::exists(path)) {
-            simpleIniParser::Ini *ini = simpleIniParser::Ini::parseFile(path);
-            auto sec = ini->findSection("override_config");
-            if(sec != nullptr) {
-                for (const auto& option : options) {
-                    sec->deleteOptions(option);
-                }
-            }
-
-            if(sec->options.empty()) {
-                ini->deleteSection("override_config");
-            }
-            ini->writeToFile(path);
-            delete ini;
-            std::filesystem::path filePath(path);
-            if(!std::filesystem::file_size(filePath)) {
-                std::filesystem::remove(filePath);
-                remove(filePath.parent_path().string().c_str());
-            }
-        }
-    }
-
-    void resetAllSettings() {
-        for (const auto & entry : std::filesystem::recursive_directory_iterator(ams_contents)) {
-            if(entry.path().filename() == "config.ini") {
-                resetSettings(entry.path().string());
-            }
-        }
+    OverrideStore& overrides() {
+        static OverrideStore store = [] {
+            std::ifstream file("romfs:/locale_module.nso", std::ios::binary);
+            std::vector<std::uint8_t> module((std::istreambuf_iterator<char>(file)), {});
+            if (module.empty())
+                brls::Logger::error("The game module is missing from the app");
+            return OverrideStore(OverrideStore::Root, std::move(module));
+        }();
+        return store;
     }
 
     void showDialog(std::string msg) {
@@ -63,6 +25,18 @@ namespace util {
             dialog->close();
         };
         dialog->addButton("brls/hints/ok"_i18n, callback);
+        dialog->setCancelable(true);
+        dialog->open();
+    }
+
+    void showConfirmation(std::string msg, std::function<void()> confirmed) {
+        brls::Dialog* dialog = new brls::Dialog(msg);
+        dialog->addButton("menus/common/cancel"_i18n, [dialog](brls::View* view) {
+            dialog->close();
+        });
+        dialog->addButton("menus/common/continue"_i18n, [dialog, confirmed](brls::View* view) {
+            dialog->close(confirmed);
+        });
         dialog->setCancelable(true);
         dialog->open();
     }
