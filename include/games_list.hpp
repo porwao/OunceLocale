@@ -25,9 +25,8 @@ class GamesList : public brls::List
         void EditGame(const Game& game);
         void PopupMenu(const Game& game, std::vector<std::uint64_t> folders);
         /// Changes one setting of the game's override and says how it went. False on failure.
-        /// `set_logo` also gives the game the logo of its language on the HOME Menu.
         bool SetOption(std::uint64_t id, const std::vector<std::uint64_t>& folders, std::uint32_t supported_languages,
-            const std::function<void(LocaleOverride&)>& change, const std::string& message, bool set_logo);
+            const std::function<void(LocaleOverride&)>& change, const std::string& message);
 
     public:
         void AddEntry(const Game& game, const LocaleOverride& locale);

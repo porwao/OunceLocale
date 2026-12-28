@@ -11,6 +11,7 @@
 #include "../include/home_logo.hpp"
 #include "../include/locale_catalog.hpp"
 #include "../include/override_store.hpp"
+#include "../include/title_check.hpp"
 #include "../include/title_name.hpp"
 
 namespace fs = std::filesystem;
@@ -561,6 +562,29 @@ static void testHomeLogo(const fs::path& scratch)
     fs::remove_all(scratch);
 }
 
+static void testTitleCheck()
+{
+    title_check::Title title;
+    title.id = 0x0100abcd00010000;
+    title.name = "Name";
+    title.event = 3;
+    title.flags = 0x301;
+    title.readable = true;
+    title.trace = "sd ok, way 0";
+    title.view = "00ff";
+    title.contents = { { 0x80, 5, 1, 0 }, { 0x81, 5, 1, 65536 } };
+    CHECK(title_check::describe(title) == "event 3, flags 00000301, stored, 80@5 r1, 81@5 r1 | sd ok, way 0");
+    const auto good = title_check::report(title);
+    CHECK(good.find("0100abcd00010000 Name\n  files ok, event 3") == 0);
+    CHECK(good.find("versions 0 65536\n  view 00ff\n") != std::string::npos);
+    title.readable = false;
+    title.view_error = 0x410;
+    title.stored_error = 0x234;
+    title.trace = std::string(500, 'x'); // Errors of any length.
+    CHECK(title_check::describe(title).find("view error 410, not stored 234") != std::string::npos);
+    CHECK(title_check::report(title).find("files NOT READABLE") != std::string::npos);
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 6) { // Stamp a module for test_module.py: MODULE OUTPUT LANGUAGE DESIRED REGION
@@ -583,6 +607,7 @@ int main(int argc, char** argv)
     testGameList();
     testHomeLogo(argv[2]);
     testAbsence(argv[2]);
+    testTitleCheck();
     std::printf(failures ? "%d checks failed\n" : "core: all checks passed\n", failures);
     return failures != 0;
 }

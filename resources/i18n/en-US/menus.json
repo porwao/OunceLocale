@@ -23,6 +23,9 @@
     "tools": "Tools",
     "is_32bit": "This is a 32-bit game. The module that changes a game's locale is 64-bit code, and the game would not start with it.",
     "unknown_program": "The app could not check whether this game is 64-bit. A 32-bit game will not start with a changed locale until you reset it here. Continue?",
+    "check_title": "Check this title (reads only)",
+    "files_ok": "This title's files can be read. Nothing was changed.",
+    "files_bad": "This title's files cannot be read now. Nothing was changed.",
     "no_name": "no name, error {:#x}",
     "save_failed": "The SD card could not be changed: {}"
   },
@@ -38,7 +41,6 @@
     "not_installed": "The game is not completely installed. ({}, {}, {:x})",
     "no_logo": "HOME logo: this game has none of its own for {}.",
     "same_logo": "HOME logo: this game has the same one for {} and {}.",
-    "offer": "Its HOME Menu logo is under Tools. (test)",
     "press_home": "Now press the HOME button.\n\nStay on the HOME Menu for 12 seconds and look at the game's logo. Then come back here.\n\nThe console is in the other language for that time. B cancels.",
     "press_home_card": "Now press the HOME button.\n\nOn the HOME Menu, take the game card out and put it in again. Look at the game's logo for 10 seconds, then come back here.\n\nThe console is in the other language for that time. B cancels.",
     "done": "HOME logo: done. If the HOME Menu showed the new logo, this works.",

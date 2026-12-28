@@ -9,7 +9,7 @@ python="${1:-python3}"
 out=tests/build
 mkdir -p "$out"
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined -Iinclude \
-    tests/test_core.cpp source/locale_catalog.cpp source/override_store.cpp source/title_name.cpp source/home_logo.cpp source/absence.cpp \
+    tests/test_core.cpp source/locale_catalog.cpp source/override_store.cpp source/title_name.cpp source/home_logo.cpp source/absence.cpp source/title_check.cpp \
     -lz -o "$out/test_core"
 
 # The two suites share nothing: run them side by side.
