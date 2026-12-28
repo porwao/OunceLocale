@@ -64,15 +64,16 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
 - **HOME Menu logo (test, not yet proven):** under a game's Tools, the app can try to
   show that one game's logo in its chosen language on the HOME Menu. The system gives
   logos in its own language only, so its language changes while the HOME Menu is on
-  the screen, and then changes back. If the app is stopped in between, it changes the
-  language back when it next starts. For the HOME Menu to load the logo again, there
-  are two ways. With a game card, you take it out and put it in again. For a game that
-  is installed, the app **writes to the system memory**, after asking: it notes the
-  game as installed once more in the console's game list, as game installers do. It
-  deletes nothing, and leaves archived games and unfinished downloads alone. The HOME
-  Menu may go back to the old logo when it reads it again later. With "System default"
-  chosen, the same brings the system's logo back. What happened is under Tools, and in
-  `/config/ounce-locale-switcher/home-logo.log`.
+  the screen, and then changes back. For the HOME Menu to load the logo again, the
+  game leaves it for three seconds, after asking: the system hides the game and shows
+  it again. When that is not enough, there is a stronger way for an installed game,
+  which **writes to the system memory**: the game leaves the console's game list and is
+  put back as it was. For a game card, taking it out and putting it in again works.
+  The game and its saves are not touched. If the app is stopped in between, it puts the
+  game and the language back when it next starts. The HOME Menu goes back to the old
+  logo when it reads it again later, such as after another game card. With "System
+  default" chosen, the same brings the system's logo back. What happened is under Tools,
+  and in `/config/ounce-locale-switcher/home-logo.log`.
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.
 - 32-bit games cannot load the module. The app checks, and does not offer them.

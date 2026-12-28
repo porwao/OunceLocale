@@ -31,7 +31,10 @@ int main(int argc, char* argv[])
     brls::Logger::setLogLevel(brls::LogLevel::DEBUG);
     brls::Logger::debug("Start");
 
+    const bool is_back = home_menu::recoverGame(); // Before the list is read.
     brls::Application::pushView(new MainFrame());
+    if (!is_back)
+        util::showDialog("menus/home/not_back"_i18n);
     if (!recovered)
         util::showDialog("menus/home/not_restored"_i18n);
 

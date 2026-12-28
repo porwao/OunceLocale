@@ -30,15 +30,23 @@ static std::string localeSummary(const LocaleOverride& locale)
     return text;
 }
 
-/// Asks the user to go to the HOME Menu, and says how it went after that.
+/// Asks the user to go to the HOME Menu, says how it went after that, and offers the
+/// next way when there is one.
 static void showLogoOnHome(std::uint64_t id, const std::string& language, home_menu::Way way)
 {
-    const bool card = way == home_menu::Way::Card;
-    auto* dialog    = new brls::Dialog(card ? "menus/home/press_home_card"_i18n : "menus/home/press_home"_i18n);
+    using home_menu::Way;
+    auto* dialog = new brls::Dialog(way == Way::Card ? "menus/home/press_home_card"_i18n : "menus/home/press_home"_i18n);
     dialog->setCancelable(false);
     dialog->open();
-    home_menu::request(id, language, !card, [dialog](const std::string& message) {
-        dialog->close([message] { util::showDialog(message); });
+    home_menu::request(id, language, way, [=](const std::string& message, Way next) {
+        dialog->close([=] {
+            if (next == Way::Nothing)
+                util::showDialog(message);
+            else
+                util::showConfirmation(message + "\n\n"
+                        + (next == Way::Card ? "menus/home/offer_card"_i18n : "menus/home/offer_remove"_i18n),
+                    [=] { showLogoOnHome(id, language, next); });
+        });
     });
 }
 
@@ -172,8 +180,6 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
             util::showDialog(fmt::format("menus/home/left_alone"_i18n, reason));
         else if (!why_not.empty())
             util::showDialog(why_not);
-        else if (way == home_menu::Way::Card)
-            showLogoOnHome(id, language, way);
         else
             util::showConfirmation("menus/home/confirm"_i18n, [id, language, way] { showLogoOnHome(id, language, way); });
         return true;

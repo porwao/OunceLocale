@@ -16,19 +16,20 @@ std::string whyNot(std::uint64_t application_id, const std::string& language);
 enum class Way
 {
     Nothing, ///< Not now.
+    Hide,    ///< The system hides the game for some seconds. For game cards too.
+    Remove,  ///< The game leaves the system's game list for some seconds.
     Card,    ///< The user takes the game card out and puts it in again.
-    List,    ///< The app writes the game's entry in the system's game list once more.
 };
 
-/// The way for a game. `reason` says why there is none.
+/// The first way to try for a game. `reason` says why there is none.
 Way way(std::uint64_t application_id, std::string& reason);
 
 /// Has poll() try to show a game's logo in the language, or the system's when empty,
-/// on the HOME Menu, for which the user has to press the HOME button. `done` gets a
-/// message. Way::List writes to the system memory, and needs `may_write`: ask the
-/// user first.
-void request(std::uint64_t application_id, const std::string& language, bool may_write,
-    std::function<void(const std::string&)> done);
+/// on the HOME Menu, for which the user has to press the HOME button. All ways but
+/// the last change the system's game list: ask the user first. `done` gets a message,
+/// and the way to offer next when the HOME Menu has not loaded the logo.
+void request(std::uint64_t application_id, const std::string& language, Way way,
+    std::function<void(const std::string&, Way)> done);
 
 /// Belongs in the main loop. Waits for the user while a request is under way.
 void poll();
@@ -48,5 +49,9 @@ std::string lastReport();
 /// Changes the system's language back if an earlier run was cut short. False when
 /// that fails.
 bool recover();
+
+/// Puts a game back on the HOME Menu if an earlier run was cut short. False when that
+/// fails. Needs the system's game list (ns).
+bool recoverGame();
 
 } // namespace home_menu

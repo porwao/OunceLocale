@@ -7,6 +7,7 @@
 #include <iterator>
 #include <zlib.h>
 
+#include "../include/absence.hpp"
 #include "../include/home_logo.hpp"
 #include "../include/locale_catalog.hpp"
 #include "../include/override_store.hpp"
@@ -314,6 +315,169 @@ static void testGameList()
         CHECK(home_logo::isAwayEvent(event));
 }
 
+/// A game list with one game, whose calls can fail, or stop the app.
+struct FakeList : absence::List
+{
+    struct Stopped {};
+    absence::Entries listed, card;
+    bool hidden = false, present = true, can_hide = true, note_seen = true;
+    int calls = 0, fail_from = 1000, fail_to = 1000, stop_at = 1000, pauses = 0, adds = 0;
+    fs::path note;
+
+    bool fails()
+    {
+        const int call = calls++;
+        if (call == stop_at)
+            throw Stopped();
+        return call >= fail_from && call < fail_to;
+    }
+    std::uint32_t hide(std::uint64_t) override
+    {
+        note_seen = note_seen && fs::exists(note);
+        if (fails() || !can_hide)
+            return 1;
+        hidden = true;
+        return 0;
+    }
+    std::uint32_t show(std::uint64_t) override { return fails() ? 2 : (hidden = false, 0); }
+    std::uint32_t remove(std::uint64_t) override
+    {
+        note_seen = note_seen && fs::exists(note);
+        return fails() ? 3 : (listed.clear(), 0);
+    }
+    std::uint32_t add(std::uint64_t, const absence::Entries& entries) override
+    {
+        if (fails())
+            return 4;
+        adds++;
+        listed = entries;
+        hidden = false;
+        return 0;
+    }
+    bool isListed(std::uint64_t) override { return !hidden && !listed.empty(); }
+    bool isComplete(std::uint64_t, const absence::Entries& entries) override
+    {
+        return home_logo::missingEntries(entries, listed).empty();
+    }
+    bool isPresent(const absence::Entries&) override { return present; }
+    void pause() override { pauses++; }
+};
+
+static void testAbsence(const fs::path& scratch)
+{
+    using absence::Absence;
+    using absence::Kind;
+    fs::remove_all(scratch);
+    const fs::path note = scratch / "config" / "note";
+    const std::uint64_t id = 0x040077201be50000;
+    const absence::Entries entries { { id | 0x800, 65536, 0x81, 0, {}, 4, {} }, { id, 0, 0x80, 0, {}, 5, {} } };
+    const auto make = [&] {
+        FakeList list;
+        list.listed = entries;
+        list.note = note;
+        return list;
+    };
+    // Leaves the list and the note as they are when the app is stopped at a call.
+    const auto stopAt = [&](FakeList& list, int call, Kind kind) {
+        auto left = list;
+        std::string left_note;
+        list.stop_at = call;
+        {
+            Absence away(list, note);
+            try {
+                away.begin(id, kind, entries);
+                away.end();
+            } catch (const FakeList::Stopped&) {
+            }
+            left = list;
+            std::ifstream file(note, std::ios::binary);
+            CHECK(file.good());
+            left_note.assign(std::istreambuf_iterator<char>(file), {});
+        }
+        list = left;
+        list.stop_at = 1000;
+        write(note, left_note);
+    };
+    const auto asBefore = [&](FakeList& list) { return list.isListed(id) && list.listed == entries && !fs::exists(note); };
+
+    for (const auto kind : { Kind::Hidden, Kind::Removed }) {
+        {
+            auto list = make();
+            Absence away(list, note);
+            CHECK(away.begin(id, kind, entries) && !list.isListed(id) && fs::exists(note) && list.note_seen);
+            CHECK(!away.begin(id, kind, entries)); // Once at a time.
+            const auto report = away.end();
+            CHECK(report.was_off && report.is_back && !report.off_error && !report.back_error && asBefore(list));
+            CHECK(list.adds == (kind == Kind::Removed) && list.calls == 2 && !list.pauses);
+            CHECK(away.end().is_back && list.calls == 2); // The second end does nothing.
+        }
+        {
+            auto list = make(); // The end of the object puts the game back too.
+            { Absence away(list, note); CHECK(away.begin(id, kind, entries)); }
+            CHECK(asBefore(list));
+        }
+        {
+            auto list = make(); // It cannot be taken off.
+            list.fail_from = 0, list.fail_to = 1;
+            Absence away(list, note);
+            CHECK(!away.begin(id, kind, entries) && asBefore(list));
+            CHECK(away.end().off_error && !away.end().was_off && away.end().is_back && !list.adds);
+        }
+        // Putting it back fails a number of times.
+        for (int failures = 1; failures < 12; failures++) {
+            auto list = make();
+            list.fail_from = 1, list.fail_to = 1 + failures;
+            Absence away(list, note);
+            CHECK(away.begin(id, kind, entries));
+            const auto report = away.end();
+            CHECK(report.is_back == asBefore(list) && report.is_back == !fs::exists(note));
+            if (failures < 4)
+                CHECK(report.is_back);
+            if (!report.is_back) {
+                Absence second(list, note); // Nothing else goes away until it is back.
+                CHECK(!second.begin(id, kind, entries) && fs::exists(note));
+                list.fail_to = 0;
+                CHECK(absence::recover(list, note) && asBefore(list));
+            }
+        }
+        // The app is stopped at any call. The next start has the game back.
+        for (int stop = 0; stop < 2; stop++) {
+            auto list = make();
+            stopAt(list, stop, kind);
+            CHECK(absence::recover(list, note) && asBefore(list) && absence::recover(list, note));
+        }
+    }
+    {
+        auto list = make(); // The system has no way to hide it, or says it did and did not.
+        list.can_hide = false;
+        Absence away(list, note);
+        CHECK(!away.begin(id, Kind::Hidden, entries) && asBefore(list));
+    }
+    {
+        auto list = make(); // Without contents to put back, or without a note, nothing happens.
+        Absence away(list, note);
+        CHECK(!away.begin(id, Kind::Removed, {}) && !list.calls);
+        write(scratch / "file", "");
+        Absence noteless(list, scratch / "file" / "note");
+        CHECK(!noteless.begin(id, Kind::Removed, entries) && !list.calls && list.isListed(id));
+        list.listed.clear(); // Not in the list to begin with.
+        CHECK(!away.begin(id, Kind::Removed, entries) && !list.calls && !fs::exists(note));
+    }
+    for (int state = 0; state < 3; state++) {
+        auto list = make(); // What happened since the app was stopped.
+        stopAt(list, 1, Kind::Removed);
+        absence::Entries newer { { id, 2, 0x80, 0, {}, 5, {} } };
+        if (state == 0)
+            list.listed = newer; // It was updated: leave that.
+        if (state == 1)
+            list.present = false; // It was deleted: do not bring it back.
+        if (state == 2)
+            write(note, "GAMEAWAY broken");
+        CHECK(absence::recover(list, note) && !fs::exists(note) && !list.adds);
+        CHECK(list.listed == (state == 0 ? newer : absence::Entries {}));
+    }
+}
+
 static void testHomeLogo(const fs::path& scratch)
 {
     using home_logo::Outcome;
@@ -418,6 +582,7 @@ int main(int argc, char** argv)
     testTitles();
     testGameList();
     testHomeLogo(argv[2]);
+    testAbsence(argv[2]);
     std::printf(failures ? "%d checks failed\n" : "core: all checks passed\n", failures);
     return failures != 0;
 }
