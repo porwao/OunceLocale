@@ -235,6 +235,22 @@ static bool readFirst(std::uint64_t application_id, const Taker& take)
     return ok;
 }
 
+bool arePresent(std::uint64_t application_id)
+{
+    if (R_FAILED(ncmInitialize()))
+        return false;
+    bool present = false;
+    for (const u64 id : { application_id, application_id | 0x800 })
+        for (const auto storage : { NcmStorageId_SdCard, NcmStorageId_BuiltInUser, NcmStorageId_GameCard })
+        {
+            Content content;
+            int step = 0;
+            present  = present || R_SUCCEEDED(findContent(storage, id, content, step));
+        }
+    ncmExit();
+    return present;
+}
+
 static Data readLogo(const Reader& read, const locale_catalog::Language& language)
 {
     return read(std::string("icon_") + language.icon + ".dat");

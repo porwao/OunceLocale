@@ -61,13 +61,17 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
 
 ### Limits
 
-- **HOME Menu logo (test, not yet proven):** after a language is chosen, the app can
-  also try to show that one game's logo in it on the HOME Menu. The system gives logos
-  in its own language only, so its language changes until the HOME Menu, which the app
-  asks for, has had a few seconds to read the logo again. Then it changes back. If the
-  app is stopped in between, it changes the language back when it next starts. The
-  HOME Menu may go back to the old logo when it reads it again later. The game's name
-  stays in the system's language. What happened is under Tools, and in
+- **HOME Menu logo (test, not yet proven):** under a game's Tools, the app can try to
+  show that one game's logo in its chosen language on the HOME Menu. The system gives
+  logos in its own language only, so its language changes while the HOME Menu is on
+  the screen, and then changes back. If the app is stopped in between, it changes the
+  language back when it next starts. For the HOME Menu to load the logo again, there
+  are two ways. With a game card, you take it out and put it in again. For a game that
+  is installed, the app **writes to the system memory**, after asking: it notes the
+  game as installed once more in the console's game list, as game installers do. It
+  deletes nothing, and leaves archived games and unfinished downloads alone. The HOME
+  Menu may go back to the old logo when it reads it again later. With "System default"
+  chosen, the same brings the system's logo back. What happened is under Tools, and in
   `/config/ounce-locale-switcher/home-logo.log`.
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.

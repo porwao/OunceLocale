@@ -305,6 +305,9 @@ std::string whyNot(std::uint64_t id, const std::string& language)
 
 void reset(std::uint64_t id)
 {
+    // Without the game card, the system could not read the logo again.
+    if (!control_files::arePresent(id))
+        return;
     const control_files::Logos none;
     Letters letters(none, -1, -1);
     Console console(nullptr, none, letters);
@@ -321,16 +324,198 @@ static bool isInFront()
     return state != AppletFocusState_Background;
 }
 
-struct Wait
+/// The game's place in the system's game list, which the HOME Menu follows.
+class GameList
 {
-    bool home_shown = false, cancelled = false;
-    float before = 0, shown = 0; ///< Seconds until the HOME Menu came, and that it had.
+    public:
+        using Entries = std::vector<home_logo::ListEntry>;
+
+        GameList(u64 id, std::FILE* log)
+            : id(id)
+            , log(log)
+        {
+            error = nsGetApplicationManagerInterface(&manager);
+        }
+        ~GameList()
+        {
+            if (R_SUCCEEDED(error))
+                serviceClose(&manager);
+        }
+
+        /// How the HOME Menu can be made to load the game's logo again. For
+        /// Way::Nothing, `reason` says why not.
+        Way way(std::string& reason)
+        {
+            const auto nothing = [&](const std::string& text) {
+                reason = text;
+                return Way::Nothing;
+            };
+            if (R_FAILED(error))
+                return nothing(fmt::format("ns {:x}", error));
+            // Under the HOME Menu, an applet is closed. That is no place to be with
+            // the language changed.
+            if (const auto type = appletGetAppletType(); type != AppletType_Application && type != AppletType_SystemApplication)
+                return nothing("menus/home/applet"_i18n);
+            u64 own = 0; // The app may run in the place of a game.
+            if (R_FAILED(svcGetInfo(&own, InfoType_ProgramId, CUR_PROCESS_HANDLE, 0)) || (own & ~0xfffULL) == id)
+                return nothing("menus/home/in_use"_i18n);
+
+            if (isCardIn(id))
+            {
+                note("list game card");
+                return Way::Card;
+            }
+            int event = -1;
+            NsApplicationRecord records[32];
+            for (s32 offset = 0, count = 0; event < 0; offset += count)
+            {
+                const Result rc = nsListApplicationRecord(records, 32, offset, &count);
+                if (R_FAILED(rc) || count <= 0)
+                    return nothing(fmt::format("not listed {:x}", rc));
+                for (s32 i = 0; i < count; i++)
+                    if (records[i].application_id == id)
+                        event = records[i].last_event;
+            }
+            note("list event {}", event);
+            const Result rc = read(before);
+            for (const auto& entry : before)
+                note("list entry {:016x} version {} type {:x} install {} storage {}", entry.id, entry.version, entry.type,
+                    entry.install_type, entry.storage);
+            if (home_logo::isOnCard(before, id))
+                return nothing("menus/home/insert_card"_i18n);
+            const auto* entry = home_logo::entryToRepeat(before, id);
+            if (R_FAILED(rc) || !entry || !has(*entry) || home_logo::isAwayEvent(event))
+                return nothing(fmt::format("menus/home/not_installed"_i18n, event, before.size(), rc));
+            return Way::List;
+        }
+
+        /// Whether the game card in the console is the game's.
+        static bool isCardIn(u64 id)
+        {
+            return withDatabase(NcmStorageId_GameCard, [id](NcmContentMetaDatabase& database) {
+                NcmContentMetaKey key;
+                return R_SUCCEEDED(ncmContentMetaDatabaseGetLatestContentMetaKey(&database, &key, id));
+            });
+        }
+
+        /// Notes the game as installed once more, as installers do. Only for
+        /// Way::List. Says how it went.
+        std::string repeat()
+        {
+            Result rc = push({ *home_logo::entryToRepeat(before, id) });
+            Entries after;
+            bool complete = isComplete(after);
+            if (!complete)
+            {
+                // This adds to the list only, so it should not come to this.
+                push(before);
+                complete = isComplete(after);
+            }
+            return fmt::format("{:x} {}", rc, !complete ? "INCOMPLETE" : after.size() == before.size() ? "same" : "more");
+        }
+
+    private:
+        template <typename Question>
+        static bool withDatabase(NcmStorageId storage, const Question& question)
+        {
+            if (R_FAILED(ncmInitialize()))
+                return false;
+            bool answer = false;
+            NcmContentMetaDatabase database;
+            if (R_SUCCEEDED(ncmOpenContentMetaDatabase(&database, storage)))
+            {
+                answer = question(database);
+                ncmContentMetaDatabaseClose(&database);
+            }
+            ncmExit();
+            return answer;
+        }
+        /// Whether the content is there, and not only in the list.
+        static bool has(const home_logo::ListEntry& entry)
+        {
+            return withDatabase(static_cast<NcmStorageId>(entry.storage), [&entry](NcmContentMetaDatabase& database) {
+                static_assert(sizeof(NcmContentMetaKey) == 0x10);
+                NcmContentMetaKey key;
+                std::memcpy(&key, &entry, sizeof(key));
+                bool found = false;
+                return R_SUCCEEDED(ncmContentMetaDatabaseHas(&database, &found, &key)) && found;
+            });
+        }
+        Result read(Entries& entries)
+        {
+            entries.clear();
+            s32 count = 0;
+            Result rc = nsCountApplicationContentMeta(id, &count);
+            if (R_FAILED(rc) || count <= 0)
+                return rc;
+            entries.resize(count);
+            const struct {
+                u64 offset, id;
+            } in = { 0, id };
+            s32 got = 0;
+            rc = serviceDispatchInOut(&manager, 17, in, got, // ListApplicationRecordContentMeta
+                .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+                .buffers = { { entries.data(), entries.size() * sizeof(entries[0]) } },
+            );
+            if (R_SUCCEEDED(rc) && got != count)
+                rc = MAKERESULT(Module_Libnx, LibnxError_BadInput);
+            if (R_FAILED(rc))
+                entries.clear();
+            return rc;
+        }
+        bool isComplete(Entries& after)
+        {
+            return R_SUCCEEDED(read(after)) && home_logo::missingEntries(before, after).empty();
+        }
+        Result push(const Entries& entries)
+        {
+            constexpr u8 Installed = 3;
+            const struct {
+                u8 event;
+                u8 padding[7];
+                u64 id;
+            } in = { Installed, {}, id };
+            const Result rc = serviceDispatchIn(&manager, 16, in, // PushApplicationRecord
+                .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+                .buffers = { { entries.data(), entries.size() * sizeof(entries[0]) } },
+            );
+            note("list push {} rc {:#x}", entries.size(), rc);
+            return rc;
+        }
+        template <typename... Args>
+        void note(const char* format, const Args&... args)
+        {
+            const auto line = fmt::format(format, args...);
+            brls::Logger::info("{}", line);
+            if (log)
+            {
+                std::fprintf(log, "%s\n", line.c_str());
+                std::fflush(log);
+            }
+        }
+
+        u64 id;
+        std::FILE* log;
+        Service manager;
+        Result error;
+        Entries before;
 };
 
-/// Waits until the HOME Menu has been on the screen for some time.
-static Wait waitForHome(Console& console, std::uint64_t id)
+struct Wait
 {
-    constexpr float MaxBefore = 30, MaxShown = 8, AskAgain = 1;
+    bool home_shown = false, complete = false;
+    float card_out = 0, card_in = 0; ///< When the game card was, after the HOME Menu came.
+    float before = 0, shown = 0; ///< Seconds until the HOME Menu came, and that it had.
+    /// Whether the HOME Menu asked for the logo by itself, before and after the
+    /// game was noted once more, and how that went.
+    std::string asked = "?", repeated = "-", asked_then = "?";
+};
+
+/// Waits for the HOME Menu, and then gives it reasons to read the logo.
+static Wait waitForHome(Console& console, GameList& list, Way way, std::uint64_t id)
+{
+    constexpr float MaxBefore = 30, Forget = 1, Repeat = 3, Check = 8, End = 12;
+    constexpr float MaxCard = 60, AfterCard = 10, CardIsRead = 3;
     // GLFW lets the system stop the app behind the HOME Menu, but only once the
     // main loop has read that it went there.
     appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend);
@@ -339,10 +524,16 @@ static Wait waitForHome(Console& console, std::uint64_t id)
     padUpdate(&pad);
 
     Wait wait;
-    bool asked      = false;
+    int step        = 0;
     const u64 start = armGetSystemTick();
     u64 home        = 0;
     const auto secondsSince = [](u64 tick) { return armTicksToNs(armGetSystemTick() - tick) / 1e9f; };
+    // Nothing is stored after forget(), unless someone else asks.
+    const auto isAsked = [&] {
+        const bool asked = !console.stored(id).empty();
+        console.rows.pop_back();
+        return asked ? "yes" : "no";
+    };
     while (true)
     {
         svcSleepThread(50'000'000);
@@ -352,28 +543,62 @@ static Wait waitForHome(Console& console, std::uint64_t id)
             wait.before     = secondsSince(start);
             wait.home_shown = !isInFront();
             home            = armGetSystemTick();
-            wait.cancelled  = !wait.home_shown && (padGetButtonsDown(&pad) & HidNpadButton_B);
-            if (wait.cancelled || (!wait.home_shown && wait.before > MaxBefore))
-                break;
+            if (!wait.home_shown && ((padGetButtonsDown(&pad) & HidNpadButton_B) || wait.before > MaxBefore))
+                return wait;
             continue;
         }
         wait.shown = secondsSince(home);
-        if (!asked && wait.shown > AskAgain)
+        if (way == Way::Card)
         {
-            // It may only look at a game that changes while it is on the screen.
-            // Then have the new logo stored, if it did not ask for it.
-            asked = true;
-            console.forget(id);
-            console.logo(id);
-            console.rows.pop_back();
+            // The system notes a game card that is put in by itself, and then the
+            // new logo is the stored one.
+            if (!wait.card_in && ++step % 8 == 0)
+            {
+                const bool in = GameList::isCardIn(id);
+                if (!in && !wait.card_out)
+                    wait.card_out = wait.shown;
+                if (in && wait.card_out > 0)
+                    wait.card_in = wait.shown;
+            }
+            wait.complete = wait.card_in > 0 && wait.shown > wait.card_in + CardIsRead;
+            if (wait.shown > (wait.card_in > 0 ? wait.card_in + AfterCard : MaxCard) || isInFront())
+                break;
+            continue;
         }
-        if (wait.shown > MaxShown || isInFront())
+        if (step == 0 && wait.shown > Forget)
+        {
+            step = 1;
+            console.forget(id);
+            nsTouchApplication(id); // As when a game is started: the HOME Menu puts it first.
+        }
+        else if (step == 1 && wait.shown > Repeat)
+        {
+            step          = 2;
+            wait.asked    = isAsked();
+            wait.repeated = list.repeat();
+            console.forget(id);
+        }
+        else if (step == 2 && wait.shown > Check)
+        {
+            step            = 3;
+            wait.asked_then = isAsked();
+            wait.complete   = true;
+        }
+        if (wait.shown > End || isInFront())
             break;
     }
+    // Leave the new logo stored, also when the HOME Menu did not ask.
+    console.logo(id);
+    console.rows.pop_back();
     return wait;
 }
 
-static std::string setLogo(std::uint64_t id, const std::string& language)
+Way way(std::uint64_t id, std::string& reason)
+{
+    return GameList(id, nullptr).way(reason);
+}
+
+static std::string setLogo(std::uint64_t id, const std::string& language, bool may_write)
 {
     if (isChanged(id))
         reset(id);
@@ -381,24 +606,34 @@ static std::string setLogo(std::uint64_t id, const std::string& language)
     control_files::readLogos(id, logos);
     const auto* wanted = locale_catalog::findLanguage(language);
     const auto* system = locale_catalog::findLanguage(i18n::getCurrentLocale());
-    std::FILE* log     = openLog(id, language, logos);
+    std::FILE* log     = openLog(id, language.empty() ? "system" : language, logos);
+    const auto finish  = [log](const std::string& message) {
+        if (log)
+            std::fclose(log);
+        return message;
+    };
+
+    GameList list(id, log);
+    std::string reason;
+    const Way way = list.way(reason);
+    if (way == Way::Nothing || (way == Way::List && !may_write))
+    {
+        if (log)
+            std::fprintf(log, "left alone: %s\n", reason.c_str());
+        return finish(fmt::format("menus/home/left_alone"_i18n, reason));
+    }
 
     Letters letters(logos, wanted ? wanted->title : -1, system ? system->title : -1);
     Console console(log, logos, letters);
     home_logo::Swap swap(console, Marker);
     Wait wait;
-    Result touched = 0;
     if (swap.begin(id, language))
-    {
-        // As when a game is started: the HOME Menu puts it first.
-        touched = nsTouchApplication(id);
-        wait    = waitForHome(console, id);
-    }
+        wait = waitForHome(console, list, way, id);
     const auto& report = swap.finish();
-    if (wait.home_shown)
-        setChanged(id, report.during);
-    else
+    if (!wait.home_shown)
         reset(id);
+    else if (!language.empty())
+        setChanged(id, report.during);
 
     const auto details = letters.name(report.before) + " > " + letters.name(report.during) + " > " + letters.name(report.after);
     if (log)
@@ -408,33 +643,37 @@ static std::string setLogo(std::uint64_t id, const std::string& language)
             std::fprintf(log, "outcome %d step '%s' error %#x\n", static_cast<int>(report.outcome), report.step, report.error);
         for (const auto& row : console.rows)
             std::fprintf(log, "%s\n", row.c_str());
-        std::fprintf(log, "home %s %.1f + %.1f s, touch %x\n", wait.home_shown ? "yes" : "no", wait.before, wait.shown, touched);
-        std::fclose(log);
+        if (way == Way::Card)
+            std::fprintf(log, "home %.1f+%.1f: card out %.1f in %.1f\n", wait.before, wait.shown, wait.card_out, wait.card_in);
+        else
+            std::fprintf(log, "home %.1f+%.1f: %s / %s / %s\n", wait.before, wait.shown, wait.asked.c_str(),
+                wait.repeated.c_str(), wait.asked_then.c_str());
     }
 
     if (report.outcome == home_logo::Outcome::NotRestored)
-        return "menus/home/not_restored"_i18n;
+        return finish("menus/home/not_restored"_i18n);
     if (report.outcome == home_logo::Outcome::Refused)
-        return fmt::format("menus/home/refused"_i18n, report.step, report.error);
-    if (!wait.home_shown)
-        return "menus/home/no_home"_i18n;
-    if (report.during.empty() || report.during == report.before)
-        return "menus/home/same_picture"_i18n + "\n" + details;
-    return "menus/home/done"_i18n + "\n" + details;
+        return finish(fmt::format("menus/home/refused"_i18n, report.step, report.error));
+    if (!wait.complete)
+        return finish(way == Way::Card ? "menus/home/no_card"_i18n : "menus/home/no_home"_i18n);
+    if (!language.empty() && (report.during.empty() || report.during == report.before))
+        return finish("menus/home/same_picture"_i18n + "\n" + details);
+    return finish("menus/home/done"_i18n);
 }
 
 struct Request
 {
     std::uint64_t id;
     std::string language;
+    bool may_write;
     std::function<void(const std::string&)> done;
     int frames; ///< To let the message to the user come up first.
 };
 static std::optional<Request> pending;
 
-void request(std::uint64_t id, const std::string& language, std::function<void(const std::string&)> done)
+void request(std::uint64_t id, const std::string& language, bool may_write, std::function<void(const std::string&)> done)
 {
-    pending = Request { id, language, std::move(done), 20 };
+    pending = Request { id, language, may_write, std::move(done), 20 };
 }
 
 void poll()
@@ -443,7 +682,7 @@ void poll()
         return;
     const auto current = std::move(*pending);
     pending.reset();
-    current.done(setLogo(current.id, current.language));
+    current.done(setLogo(current.id, current.language, current.may_write));
 }
 
 /// Whether the game's changed logo is still the stored one, in a word.
@@ -479,7 +718,7 @@ std::string lastReport()
         else
         {
             bool detail = false; // One of the steps.
-            for (const char* start : { "logo ", "language ", "set language ", "forget " })
+            for (const char* start : { "logo ", "language ", "set language ", "forget ", "list " })
                 detail = detail || !text.compare(0, std::strlen(start), start);
             if (!detail)
                 report += text;

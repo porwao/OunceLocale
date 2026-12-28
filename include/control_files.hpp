@@ -27,6 +27,9 @@ using Logos = std::map<int, std::vector<unsigned char>>;
 /// Reads the logos of all languages, from the same files as read().
 bool readLogos(std::uint64_t application_id, Logos& logos);
 
+/// Whether the game or its update is there to read from: a game card may be out.
+bool arePresent(std::uint64_t application_id);
+
 /// How the last read went, for a report: where the content was ("+" for the
 /// update's), and the way that worked or else the errors.
 const std::string& lastTrace();

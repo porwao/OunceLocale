@@ -31,12 +31,13 @@ static std::string localeSummary(const LocaleOverride& locale)
 }
 
 /// Asks the user to go to the HOME Menu, and says how it went after that.
-static void showLogoOnHome(std::uint64_t id, const std::string& language)
+static void showLogoOnHome(std::uint64_t id, const std::string& language, home_menu::Way way)
 {
-    auto* dialog = new brls::Dialog("menus/home/press_home"_i18n);
+    const bool card = way == home_menu::Way::Card;
+    auto* dialog    = new brls::Dialog(card ? "menus/home/press_home_card"_i18n : "menus/home/press_home"_i18n);
     dialog->setCancelable(false);
     dialog->open();
-    home_menu::request(id, language, [dialog](const std::string& message) {
+    home_menu::request(id, language, !card, [dialog](const std::string& message) {
         dialog->close([message] { util::showDialog(message); });
     });
 }
@@ -152,8 +153,6 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
             check(regionItems, regionItems->front());
         }
         std::string text = ok ? "menus/list/settings_cleared"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root);
-        if (ok && home_menu::isChanged(id))
-            home_menu::reset(id);
         util::showDialog(text);
         return true;
     });
@@ -162,21 +161,24 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
     toolsList->addView(new brls::Header("menus/home/title"_i18n));
     auto* logoItem = new brls::ListItem("menus/home/set"_i18n);
     logoItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
-        const auto locale = util::overrides().load(OverrideStore::folderIds(id));
-        if (!locale || locale->desired_language.empty())
+        const auto locale   = util::overrides().load(OverrideStore::folderIds(id));
+        const auto language = locale ? locale->desired_language : "";
+        std::string reason;
+        const auto way     = home_menu::way(id, reason);
+        const auto why_not = language.empty() || way == home_menu::Way::Nothing ? "" : home_menu::whyNot(id, language);
+        if (language.empty() && !home_menu::isChanged(id))
             util::showDialog("menus/home/choose_first"_i18n);
+        else if (way == home_menu::Way::Nothing)
+            util::showDialog(fmt::format("menus/home/left_alone"_i18n, reason));
+        else if (!why_not.empty())
+            util::showDialog(why_not);
+        else if (way == home_menu::Way::Card)
+            showLogoOnHome(id, language, way);
         else
-            showLogoOnHome(id, locale->desired_language);
+            util::showConfirmation("menus/home/confirm"_i18n, [id, language, way] { showLogoOnHome(id, language, way); });
         return true;
     });
     toolsList->addView(logoItem);
-    auto* logoResetItem = new brls::ListItem("menus/home/reset"_i18n);
-    logoResetItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
-        home_menu::reset(id);
-        util::showDialog("menus/home/reset_done"_i18n);
-        return true;
-    });
-    toolsList->addView(logoResetItem);
 
     appView->addTab("menus/list/language"_i18n, languageList);
     appView->addTab("menus/list/region"_i18n, regionList);
@@ -200,17 +202,8 @@ bool GamesList::SetOption(std::uint64_t id, const std::vector<std::uint64_t>& fo
     std::string text = message;
     if (!locale.language.empty() && locale.desired_language.empty())
         text += "\n\n" + "menus/language/may_not_apply"_i18n;
-    if (!set_logo) {
-        util::showDialog(text);
-        return true;
-    }
-    if (home_menu::isChanged(id))
-        home_menu::reset(id);
-    const auto language = locale.desired_language;
-    const auto why_not  = language.empty() ? "" : home_menu::whyNot(id, language);
-    if (!language.empty() && why_not.empty())
-        util::showConfirmation(text + "\n\n" + "menus/home/offer"_i18n, [id, language] { showLogoOnHome(id, language); });
-    else
-        util::showDialog(why_not.empty() ? text : text + "\n\n" + why_not);
+    if (set_logo && !locale.desired_language.empty())
+        text += "\n\n" + "menus/home/offer"_i18n;
+    util::showDialog(text);
     return true;
 }

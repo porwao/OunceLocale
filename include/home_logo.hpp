@@ -49,6 +49,37 @@ struct Report
 std::uint64_t pack(const std::string& language);
 std::string unpack(std::uint64_t code);
 
+/// One content of a game (the game, an update, ...) in the system's game list, in
+/// the system's own layout.
+struct ListEntry
+{
+    std::uint64_t id;
+    std::uint32_t version;
+    std::uint8_t type, install_type, padding[2];
+    std::uint8_t storage, padding2[7];
+
+    bool operator==(const ListEntry& other) const
+    {
+        return id == other.id && version == other.version && type == other.type && install_type == other.install_type
+            && storage == other.storage;
+    }
+};
+static_assert(sizeof(ListEntry) == 0x18);
+
+/// The game's own entry, which can be noted once more without changing anything.
+/// Null when it is not completely installed on the SD card or in the console.
+const ListEntry* entryToRepeat(const std::vector<ListEntry>& entries, std::uint64_t id);
+
+/// Whether the game is one of a game card.
+bool isOnCard(const std::vector<ListEntry>& entries, std::uint64_t id);
+
+/// The entries of `before` that `after` no longer has.
+std::vector<ListEntry> missingEntries(const std::vector<ListEntry>& before, const std::vector<ListEntry>& after);
+
+/// Whether a game's last event in the list is that of a download, a missing game card
+/// or an archived game.
+bool isAwayEvent(std::uint8_t last_event);
+
 /// The time in which the system has another language. It ends with finish(), or
 /// with the object.
 class Swap

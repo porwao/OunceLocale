@@ -2,6 +2,7 @@
 #include "home_logo.hpp"
 
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -68,6 +69,37 @@ static bool restore(System& system, const fs::path& path, std::uint64_t original
         }
     }
     return false;
+}
+
+const ListEntry* entryToRepeat(const std::vector<ListEntry>& entries, std::uint64_t id)
+{
+    constexpr std::uint8_t Application = 0x80, Full = 0, Console = 4, SdCard = 5;
+    for (const auto& entry : entries)
+        if (entry.id == id && entry.type == Application && entry.install_type == Full
+            && (entry.storage == Console || entry.storage == SdCard))
+            return &entry;
+    return nullptr;
+}
+
+bool isOnCard(const std::vector<ListEntry>& entries, std::uint64_t id)
+{
+    constexpr std::uint8_t GameCard = 2;
+    return std::any_of(entries.begin(), entries.end(),
+        [id](const ListEntry& entry) { return entry.id == id && entry.storage == GameCard; });
+}
+
+std::vector<ListEntry> missingEntries(const std::vector<ListEntry>& before, const std::vector<ListEntry>& after)
+{
+    std::vector<ListEntry> missing;
+    for (const auto& entry : before)
+        if (std::find(after.begin(), after.end(), entry) == after.end())
+            missing.push_back(entry);
+    return missing;
+}
+
+bool isAwayEvent(std::uint8_t last_event)
+{
+    return last_event == 2 || last_event == 5 || last_event == 11;
 }
 
 Swap::Swap(System& system, fs::path marker)

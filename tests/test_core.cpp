@@ -283,6 +283,37 @@ struct FakeSystem : home_logo::System
     }
 };
 
+static void testGameList()
+{
+    using home_logo::ListEntry;
+    const std::uint64_t id = 0x040077201be50000;
+    const ListEntry game { id, 0, 0x80, 0, {}, 5, {} }, update { id | 0x800, 65536, 0x81, 0, {}, 4, {} };
+    const std::vector<ListEntry> entries { update, game };
+    CHECK(home_logo::entryToRepeat(entries, id) == &entries[1]);
+    for (int kind = 0; kind < 5; kind++) {
+        auto other = game;
+        if (kind == 0) other.storage = 2; // A game card.
+        if (kind == 1) other.storage = 0;
+        if (kind == 2) other.id |= 0x1000;
+        if (kind == 3) other.type = 0x81;
+        if (kind == 4) other.install_type = 1;
+        CHECK(!home_logo::entryToRepeat({ update, other }, id));
+    }
+    CHECK(!home_logo::entryToRepeat({}, id));
+    auto card = game;
+    card.storage = 2;
+    CHECK(home_logo::isOnCard({ update, card }, id) && !home_logo::isOnCard(entries, id) && !home_logo::isOnCard({}, id));
+    CHECK(home_logo::missingEntries(entries, { game, update }).empty());
+    CHECK(home_logo::missingEntries(entries, { game }) == std::vector<ListEntry> { update });
+    auto newer = update;
+    newer.version++;
+    CHECK(home_logo::missingEntries(entries, { game, newer }) == std::vector<ListEntry> { update });
+    for (const int event : { 0, 1, 3, 4 }) // Started, installed, game card or installer, touched.
+        CHECK(!home_logo::isAwayEvent(event));
+    for (const int event : { 2, 5, 11 })
+        CHECK(home_logo::isAwayEvent(event));
+}
+
 static void testHomeLogo(const fs::path& scratch)
 {
     using home_logo::Outcome;
@@ -385,6 +416,7 @@ int main(int argc, char** argv)
     testStore({ text.begin(), text.end() }, argv[2]);
     testSharedFolders({ text.begin(), text.end() }, argv[2]);
     testTitles();
+    testGameList();
     testHomeLogo(argv[2]);
     std::printf(failures ? "%d checks failed\n" : "core: all checks passed\n", failures);
     return failures != 0;

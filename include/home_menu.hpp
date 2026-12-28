@@ -12,9 +12,23 @@ namespace home_menu {
 /// catalog. Empty when it is worth a try.
 std::string whyNot(std::uint64_t application_id, const std::string& language);
 
-/// Has poll() try to show a game's logo in the language on the HOME Menu, for which
-/// the user has to press the HOME button. `done` gets a message.
-void request(std::uint64_t application_id, const std::string& language, std::function<void(const std::string&)> done);
+/// How the HOME Menu can be made to load a game's logo again.
+enum class Way
+{
+    Nothing, ///< Not now.
+    Card,    ///< The user takes the game card out and puts it in again.
+    List,    ///< The app writes the game's entry in the system's game list once more.
+};
+
+/// The way for a game. `reason` says why there is none.
+Way way(std::uint64_t application_id, std::string& reason);
+
+/// Has poll() try to show a game's logo in the language, or the system's when empty,
+/// on the HOME Menu, for which the user has to press the HOME button. `done` gets a
+/// message. Way::List writes to the system memory, and needs `may_write`: ask the
+/// user first.
+void request(std::uint64_t application_id, const std::string& language, bool may_write,
+    std::function<void(const std::string&)> done);
 
 /// Belongs in the main loop. Waits for the user while a request is under way.
 void poll();
