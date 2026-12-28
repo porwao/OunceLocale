@@ -61,15 +61,14 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
 
 ### Limits
 
-- **HOME Menu logo (test, not yet proven):** choosing a language also tries to give
-  that one game its logo in the language. The system reads logos in its own language
-  only, so the app changes the system's language for a moment, has it read this one
-  game again, and changes it back. If the app is stopped in between, it changes the
-  language back when it next starts. The game's name does not change there, and an
-  update of the game can bring the old logo back: choose the language again then.
-  The game also moves to the front there, as when it is started. What happened is
-  under Tools, and in `/config/ounce-locale-switcher/home-logo.log`.
-
+- **HOME Menu logo (test, not yet proven):** after a language is chosen, the app can
+  also try to show that one game's logo in it on the HOME Menu. The system gives logos
+  in its own language only, so its language changes until the HOME Menu, which the app
+  asks for, has had a few seconds to read the logo again. Then it changes back. If the
+  app is stopped in between, it changes the language back when it next starts. The
+  HOME Menu may go back to the old logo when it reads it again later. The game's name
+  stays in the system's language. What happened is under Tools, and in
+  `/config/ounce-locale-switcher/home-logo.log`.
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.
 - 32-bit games cannot load the module. The app checks, and does not offer them.

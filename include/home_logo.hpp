@@ -8,10 +8,10 @@
 
 /// Experiment: gives one game's logo on the HOME Menu another language.
 ///
-/// The system stores each game's logo in its own language, and reads all of them
-/// again when that language changes. This changes the language for a moment, has
-/// the system read one game again, and changes the language back. Whether the
-/// system then keeps that logo is what the experiment is to show.
+/// The system gives a game's logo in the language that it has at that moment, and
+/// the HOME Menu keeps the picture it was given. This changes the language, has the
+/// system drop what it stored of the one game, and leaves the HOME Menu some time
+/// to ask for the logo again before the language changes back.
 namespace home_logo {
 
 /// What the experiment needs from the system. Results are 0 on success.
@@ -23,8 +23,11 @@ class System
         virtual std::uint32_t setLanguage(std::uint64_t code) = 0;
         /// Drops the system's stored name and logo of a game.
         virtual std::uint32_t forget(std::uint64_t id) = 0;
-        /// The logo the system gives for a game, which it stores if it has none.
+        /// The logo the system gives for a game. It stores that, also in place of
+        /// a logo in another language than its own.
         virtual std::vector<unsigned char> logo(std::uint64_t id) = 0;
+        /// The logo that is stored, which this leaves as it is.
+        virtual std::vector<unsigned char> stored(std::uint64_t id) = 0;
 };
 
 enum class Outcome
@@ -46,9 +49,33 @@ struct Report
 std::uint64_t pack(const std::string& language);
 std::string unpack(std::uint64_t code);
 
-/// Has the system read a game's logo in the language; empty for the system's own.
-/// `marker` is a file that exists while the language is changed.
-Report apply(System& system, const std::filesystem::path& marker, std::uint64_t id, const std::string& language);
+/// The time in which the system has another language. It ends with finish(), or
+/// with the object.
+class Swap
+{
+    public:
+        /// `marker` is a file that exists while the language is changed.
+        Swap(System& system, std::filesystem::path marker);
+        ~Swap() { finish(); }
+        Swap(const Swap&) = delete;
+        Swap& operator=(const Swap&) = delete;
+
+        /// Changes the language, and drops the stored logo of the game. An empty
+        /// language is the system's own. False when that fails, with the language
+        /// changed back.
+        bool begin(std::uint64_t id, const std::string& language);
+        /// Changes the language back.
+        const Report& finish();
+
+    private:
+        bool fail(const char* step, std::uint32_t error);
+
+        System& system;
+        std::filesystem::path marker;
+        std::uint64_t id = 0, original = 0;
+        bool active = false, changed = false;
+        Report report;
+};
 
 /// Changes the language back if the app was stopped before it could. False when
 /// that fails.

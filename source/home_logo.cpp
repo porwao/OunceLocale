@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 namespace home_logo {
 
@@ -69,56 +70,73 @@ static bool restore(System& system, const fs::path& path, std::uint64_t original
     return false;
 }
 
-Report apply(System& system, const fs::path& marker, std::uint64_t id, const std::string& language)
+Swap::Swap(System& system, fs::path marker)
+    : system(system)
+    , marker(std::move(marker))
 {
-    Report report;
-    const auto failed = [&](const char* step, std::uint32_t error) {
-        report.step  = step;
-        report.error = error;
-        return report;
-    };
+}
 
-    std::uint64_t original = 0;
+bool Swap::fail(const char* step, std::uint32_t error)
+{
+    finish();
+    if (report.outcome != Outcome::NotRestored)
+        report.outcome = Outcome::Refused;
+    report.step  = step;
+    report.error = error;
+    return false;
+}
+
+bool Swap::begin(std::uint64_t game, const std::string& language)
+{
+    id = game;
     if (const auto error = system.language(original); error || !original)
-        return failed("read language", error);
+        return fail("read language", error);
     report.before = system.logo(id);
 
     const std::uint64_t temporary = language.empty() ? original : pack(language);
     if (!temporary)
-        return failed("language code", 0);
-    const bool change = temporary != original;
-    if (change)
+        return fail("language code", 0);
+    if (temporary != original)
     {
         // First see that the system takes the language to go back to.
         if (const auto error = system.setLanguage(original))
-            return failed("set language", error);
+            return fail("set language", error);
         Marker content = { {}, original, temporary };
         std::memcpy(content.magic, Magic, sizeof(Magic));
         if (!writeMarker(marker, content))
         {
             std::error_code ec;
             fs::remove(marker, ec);
-            return failed("write to the SD card", 0);
+            return fail("write to the SD card", 0);
+        }
+        changed = true;
+        if (const auto error = system.setLanguage(temporary))
+            return fail("change language", error);
+    }
+    if (const auto error = system.forget(id))
+        return fail("forget logo", error);
+    report.during = system.logo(id);
+    active        = true;
+    return true;
+}
+
+const Report& Swap::finish()
+{
+    if (changed)
+    {
+        changed = false;
+        if (!restore(system, marker, original))
+        {
+            active         = false;
+            report.outcome = Outcome::NotRestored;
         }
     }
-
-    std::uint32_t error = change ? system.setLanguage(temporary) : 0;
-    if (error)
-        failed("change language", error);
-    else if ((error = system.forget(id)))
-        failed("forget logo", error);
-    else
-        report.during = system.logo(id);
-
-    if (change && !restore(system, marker, original))
+    if (active)
     {
-        report.outcome = Outcome::NotRestored;
-        return report;
+        active         = false;
+        report.after   = system.stored(id); // Asking for it could undo it.
+        report.outcome = Outcome::Done;
     }
-    if (error)
-        return report;
-    report.after   = system.logo(id);
-    report.outcome = Outcome::Done;
     return report;
 }
 

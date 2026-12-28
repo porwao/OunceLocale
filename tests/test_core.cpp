@@ -250,10 +250,10 @@ static void testTitles()
 struct FakeSystem : home_logo::System
 {
     std::uint64_t now = home_logo::pack("en-US");
-    std::string stored = "en-US";
+    std::string kept = "en-US";
     fs::path marker;
     int sets = 0, fail_set_from = 1000, fail_set_to = 1000;
-    bool fail_language = false, fail_forget = false, live = false, marker_seen = false;
+    bool fail_language = false, fail_forget = false, drops = false, marker_seen = false;
 
     std::uint32_t language(std::uint64_t& code) override { code = now; return fail_language ? 1 : 0; }
     std::uint32_t setLanguage(std::uint64_t code) override
@@ -267,12 +267,19 @@ struct FakeSystem : home_logo::System
         now = code;
         return 0;
     }
-    std::uint32_t forget(std::uint64_t) override { if (!fail_forget) stored.clear(); return fail_forget ? 3 : 0; }
+    std::uint32_t forget(std::uint64_t) override { if (!fail_forget) kept.clear(); return fail_forget ? 3 : 0; }
     std::vector<unsigned char> logo(std::uint64_t) override
     {
-        if (stored.empty() || live)
-            stored = home_logo::unpack(now);
-        return { stored.begin(), stored.end() };
+        // As seen on the console: a logo in another language is replaced.
+        if (kept != home_logo::unpack(now))
+            kept = home_logo::unpack(now);
+        return { kept.begin(), kept.end() };
+    }
+    std::vector<unsigned char> stored(std::uint64_t) override
+    {
+        if (drops)
+            kept.clear();
+        return { kept.begin(), kept.end() };
     }
 };
 
@@ -288,7 +295,10 @@ static void testHomeLogo(const fs::path& scratch)
 
     const auto run = [&](FakeSystem& system, const std::string& language) {
         system.marker = marker;
-        return home_logo::apply(system, marker, 1, language);
+        home_logo::Swap swap(system, marker);
+        if (swap.begin(1, language))
+            CHECK(system.now == home_logo::pack(language.empty() ? "en-US" : language));
+        return swap.finish();
     };
     {
         FakeSystem system;
@@ -301,9 +311,9 @@ static void testHomeLogo(const fs::path& scratch)
     }
     {
         FakeSystem system; // One that does not keep the logo.
-        system.live = true;
+        system.drops = true;
         const auto report = run(system, "ja");
-        CHECK(report.outcome == Outcome::Done && text(report.during) == "ja" && text(report.after) == "en-US");
+        CHECK(report.outcome == Outcome::Done && text(report.during) == "ja" && report.after.empty());
     }
     for (int step = 0; step < 4; step++) {
         FakeSystem system;
@@ -313,13 +323,23 @@ static void testHomeLogo(const fs::path& scratch)
             system.fail_set_from = step - 2, system.fail_set_to = step - 1;
         const auto report = run(system, "ja");
         CHECK(report.outcome == Outcome::Refused && *report.step && report.error);
-        CHECK(system.now == english && !fs::exists(marker) && system.stored == "en-US");
+        CHECK(system.now == english && !fs::exists(marker) && system.kept == "en-US");
     }
     {
         FakeSystem system; // No marker, no change.
         write(scratch / "file", "");
-        CHECK(home_logo::apply(system, scratch / "file" / "marker", 1, "ja").outcome == Outcome::Refused);
+        home_logo::Swap swap(system, scratch / "file" / "marker");
+        CHECK(!swap.begin(1, "ja") && swap.finish().outcome == Outcome::Refused);
         CHECK(system.now == english && system.sets == 1);
+    }
+    {
+        FakeSystem system; // The end of the object changes the language back too.
+        system.marker = marker;
+        {
+            home_logo::Swap swap(system, marker);
+            CHECK(swap.begin(1, "ja") && system.now == home_logo::pack("ja") && fs::exists(marker));
+        }
+        CHECK(system.now == english && !fs::exists(marker));
     }
     {
         FakeSystem system; // Changing back works at the second attempt, or later on.

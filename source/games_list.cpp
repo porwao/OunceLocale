@@ -30,6 +30,17 @@ static std::string localeSummary(const LocaleOverride& locale)
     return text;
 }
 
+/// Asks the user to go to the HOME Menu, and says how it went after that.
+static void showLogoOnHome(std::uint64_t id, const std::string& language)
+{
+    auto* dialog = new brls::Dialog("menus/home/press_home"_i18n);
+    dialog->setCancelable(false);
+    dialog->open();
+    home_menu::request(id, language, [dialog](const std::string& message) {
+        dialog->close([message] { util::showDialog(message); });
+    });
+}
+
 void GamesList::AddEntry(const Game& game, const LocaleOverride& locale)
 {
     std::string details = fmt::format("{:016X}", game.id);
@@ -142,7 +153,7 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
         }
         std::string text = ok ? "menus/list/settings_cleared"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root);
         if (ok && home_menu::isChanged(id))
-            text += "\n\n" + home_menu::setLogo(id, "");
+            home_menu::reset(id);
         util::showDialog(text);
         return true;
     });
@@ -152,14 +163,17 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
     auto* logoItem = new brls::ListItem("menus/home/set"_i18n);
     logoItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
         const auto locale = util::overrides().load(OverrideStore::folderIds(id));
-        util::showDialog(!locale || locale->desired_language.empty() ? "menus/home/choose_first"_i18n
-                                                                     : home_menu::setLogo(id, locale->desired_language));
+        if (!locale || locale->desired_language.empty())
+            util::showDialog("menus/home/choose_first"_i18n);
+        else
+            showLogoOnHome(id, locale->desired_language);
         return true;
     });
     toolsList->addView(logoItem);
     auto* logoResetItem = new brls::ListItem("menus/home/reset"_i18n);
     logoResetItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
-        util::showDialog(home_menu::setLogo(id, ""));
+        home_menu::reset(id);
+        util::showDialog("menus/home/reset_done"_i18n);
         return true;
     });
     toolsList->addView(logoResetItem);
@@ -186,8 +200,17 @@ bool GamesList::SetOption(std::uint64_t id, const std::vector<std::uint64_t>& fo
     std::string text = message;
     if (!locale.language.empty() && locale.desired_language.empty())
         text += "\n\n" + "menus/language/may_not_apply"_i18n;
-    if (set_logo && (!locale.desired_language.empty() || home_menu::isChanged(id)))
-        text += "\n\n" + home_menu::setLogo(id, locale.desired_language);
-    util::showDialog(text);
+    if (!set_logo) {
+        util::showDialog(text);
+        return true;
+    }
+    if (home_menu::isChanged(id))
+        home_menu::reset(id);
+    const auto language = locale.desired_language;
+    const auto why_not  = language.empty() ? "" : home_menu::whyNot(id, language);
+    if (!language.empty() && why_not.empty())
+        util::showConfirmation(text + "\n\n" + "menus/home/offer"_i18n, [id, language] { showLogoOnHome(id, language); });
+    else
+        util::showDialog(why_not.empty() ? text : text + "\n\n" + why_not);
     return true;
 }

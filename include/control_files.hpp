@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <map>
+#include <string>
 #include <vector>
 
 /// A game's name and logo, from the control files of its installed content.
@@ -25,5 +26,9 @@ using Logos = std::map<int, std::vector<unsigned char>>;
 
 /// Reads the logos of all languages, from the same files as read().
 bool readLogos(std::uint64_t application_id, Logos& logos);
+
+/// How the last read went, for a report: where the content was ("+" for the
+/// update's), and the way that worked or else the errors.
+const std::string& lastTrace();
 
 } // namespace control_files

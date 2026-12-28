@@ -8,9 +8,9 @@
 #include <cstring>
 #include <filesystem>
 #include <home_logo.hpp>
-#include <iterator>
 #include <locale_catalog.hpp>
 #include <memory>
+#include <optional>
 #include <switch.h>
 
 namespace i18n = brls::i18n;
@@ -20,7 +20,7 @@ namespace home_menu {
 
 constexpr const char* Marker = "/config/ounce-locale-switcher/language-to-restore";
 constexpr const char* Log    = "/config/ounce-locale-switcher/home-logo.log";
-/// Has an empty file for each game with a logo of the app's choice.
+/// Has a file for each game with a logo of the app's choice: the logo's checksum.
 constexpr const char* Changed = "/config/ounce-locale-switcher/home-logos";
 
 /// Starts the first line of each run in the log.
@@ -90,6 +90,23 @@ class Letters
             return index < 9 ? static_cast<char>('1' + index) : '?';
         }
 
+        /// The same in words.
+        std::string name(const Logo& logo)
+        {
+            const auto code = [](int title) {
+                for (const auto& language : locale_catalog::languages())
+                    if (language.canonical && language.title == title)
+                        return std::string(language.code);
+                return std::string("other");
+            };
+            const char letter = (*this)(logo);
+            return letter == 'W' ? code(wanted)
+                : letter == 'S'  ? code(system)
+                : letter == 'o'  ? "other"
+                : letter == '-'  ? "none"
+                                 : std::string("logo ") + letter;
+        }
+
     private:
         bool is(int title, const Logo& logo) const
         {
@@ -109,10 +126,10 @@ class Console : public home_logo::System
         /// the system gave, in all forms.
         std::vector<std::string> rows;
 
-        Console(std::FILE* log, const control_files::Logos& logos, int wanted = -1, int system = -1)
+        Console(std::FILE* log, const control_files::Logos& logos, Letters& letter)
             : log(log)
             , logos(logos)
-            , letter(logos, wanted, system)
+            , letter(letter)
         {
             error = setInitialize();
             if (R_SUCCEEDED(error))
@@ -157,28 +174,39 @@ class Console : public home_logo::System
         }
         std::vector<unsigned char> logo(std::uint64_t id) override
         {
-            // The HOME Menu may use any of the forms, so ask for each. First note
-            // what is stored: asking stores what is not.
-            Logo best;
-            std::string row;
-            for (const auto source : { NsApplicationControlSource_CacheOnly, NsApplicationControlSource_Storage })
-            {
-                row += source == NsApplicationControlSource_CacheOnly ? " " : " / ";
-                for (int form = 0; form < FormCount; form++)
-                {
-                    Logo logo;
-                    const Result rc = readForm(source, id, form, logo);
-                    note("logo source {} form {} rc {:#x} is {}", static_cast<int>(source), form, rc, describe(logo, logos));
-                    row += letter(logo);
-                    if (source == NsApplicationControlSource_Storage && best.empty())
-                        best = std::move(logo);
-                }
-            }
+            // First note what is stored, as this replaces it.
+            std::string row = rows.empty() ? "before " : "during ";
+            readAll(NsApplicationControlSource_CacheOnly, id, row);
+            row += " / ";
+            auto logo = readAll(NsApplicationControlSource_Storage, id, row);
             rows.push_back(row);
-            return best;
+            return logo;
+        }
+        std::vector<unsigned char> stored(std::uint64_t id) override
+        {
+            std::string row = "after ";
+            auto logo = readAll(NsApplicationControlSource_CacheOnly, id, row);
+            rows.push_back(row);
+            return logo;
         }
 
     private:
+        /// The HOME Menu may use any of the forms, so ask for each.
+        Logo readAll(NsApplicationControlSource source, u64 id, std::string& row)
+        {
+            Logo best;
+            for (int form = 0; form < FormCount; form++)
+            {
+                Logo logo;
+                const Result rc = readForm(source, id, form, logo);
+                note("logo source {} form {} rc {:#x} is {}", static_cast<int>(source), form, rc, describe(logo, logos));
+                row += letter(logo);
+                if (best.empty())
+                    best = std::move(logo);
+            }
+            return best;
+        }
+
         template <typename... Args>
         void note(const char* format, const Args&... args)
         {
@@ -193,29 +221,8 @@ class Console : public home_logo::System
 
         std::FILE* log;
         const control_files::Logos& logos;
-        Letters letter;
+        Letters& letter;
         Result error;
-};
-
-/// Keeps the HOME button and a request to close the app waiting.
-class Uninterrupted
-{
-    public:
-        Uninterrupted()
-        {
-            exit_locked  = R_SUCCEEDED(appletLockExit());
-            home_blocked = R_SUCCEEDED(appletBeginBlockingHomeButton(0));
-        }
-        ~Uninterrupted()
-        {
-            if (home_blocked)
-                appletEndBlockingHomeButton();
-            if (exit_locked)
-                appletUnlockExit();
-        }
-
-    private:
-        bool exit_locked, home_blocked;
 };
 
 static std::filesystem::path changedPath(std::uint64_t id)
@@ -229,17 +236,26 @@ bool isChanged(std::uint64_t id)
     return std::filesystem::exists(changedPath(id), ec);
 }
 
-static void setChanged(std::uint64_t id, bool changed)
+static u32 checksum(const Logo& logo)
+{
+    return crc32Calculate(logo.data(), logo.size());
+}
+
+/// Notes that the game has this logo; none for the system's.
+static void setChanged(std::uint64_t id, const Logo& logo)
 {
     std::error_code ec;
-    if (!changed)
+    if (logo.empty())
     {
         std::filesystem::remove(changedPath(id), ec);
         return;
     }
     std::filesystem::create_directories(Changed, ec);
     if (std::FILE* file = std::fopen(changedPath(id).c_str(), "wb"))
+    {
+        std::fprintf(file, "%08x", checksum(logo));
         std::fclose(file);
+    }
 }
 
 void resetAll()
@@ -249,128 +265,203 @@ void resetAll()
     for (std::filesystem::directory_iterator entry(Changed, ec), end; !ec && entry != end; entry.increment(ec))
         ids.push_back(std::strtoull(entry->path().filename().c_str(), nullptr, 16));
     for (const u64 id : ids)
-        setLogo(id, "");
+        reset(id);
 }
 
-/// Another game, whose logo has to stay what it is.
-static u64 findWitness(u64 id, Logo& logo)
-{
-    std::vector<NsApplicationRecord> records(32);
-    s32 count = 0;
-    if (R_FAILED(nsListApplicationRecord(records.data(), records.size(), 0, &count)))
-        return 0;
-    for (s32 i = 0; i < count; i++)
-        for (int form = 0; records[i].application_id != id && form < FormCount; form++)
-            if (R_SUCCEEDED(readForm(NsApplicationControlSource_Storage, records[i].application_id, form, logo)) && !logo.empty())
-                return records[i].application_id;
-    return 0;
-}
-
-static bool isSame(u64 id, const Logo& logo)
-{
-    Logo now;
-    for (int form = 0; form < FormCount; form++)
-        if (R_SUCCEEDED(readForm(NsApplicationControlSource_Storage, id, form, now)) && now == logo)
-            return true;
-    return false;
-}
-
-std::string setLogo(std::uint64_t id, const std::string& language)
+static std::FILE* openLog(std::uint64_t id, const std::string& language, const control_files::Logos& logos)
 {
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(Log).parent_path(), ec);
     std::FILE* log = std::fopen(Log, "a");
     if (log)
-        std::fprintf(log, "%s%s: %016lx to %s\n", RunMark, APP_VERSION, id, language.empty() ? "system" : language.c_str());
+        std::fprintf(log, "%s%s %016lx %s\nfiles %s, %zu logos\n", RunMark, APP_VERSION, id, language.c_str(),
+            control_files::lastTrace().c_str(), logos.size());
+    return log;
+}
 
+std::string whyNot(std::uint64_t id, const std::string& language)
+{
+    control_files::Logos logos;
+    // Without the files, only a try can show it.
+    if (!control_files::readLogos(id, logos))
+        return "";
+    std::string reason;
+    const auto* wanted = locale_catalog::findLanguage(language);
+    const auto* system = locale_catalog::findLanguage(i18n::getCurrentLocale());
+    if (!wanted || !logos.count(wanted->title))
+        reason = fmt::format("menus/home/no_logo"_i18n, wanted ? wanted->name : language);
+    else if (system && wanted->title != system->title && logos.count(system->title)
+        && logos[system->title] == logos[wanted->title])
+        reason = fmt::format("menus/home/same_logo"_i18n, wanted->name, system->name);
+    if (reason.empty())
+        return "";
+    if (std::FILE* log = openLog(id, language, logos))
+    {
+        std::fprintf(log, "no other logo in this language\n");
+        std::fclose(log);
+    }
+    return reason;
+}
+
+void reset(std::uint64_t id)
+{
+    const control_files::Logos none;
+    Letters letters(none, -1, -1);
+    Console console(nullptr, none, letters);
+    if (!console.forget(id))
+        setChanged(id, {});
+}
+
+/// Whether the app is on the screen. Asks the system, as libounce's own answer
+/// waits for the messages that the main loop reads.
+static bool isInFront()
+{
+    u8 state = AppletFocusState_InFocus;
+    serviceDispatchOut(appletGetServiceSession_CommonStateGetter(), 9, state);
+    return state != AppletFocusState_Background;
+}
+
+struct Wait
+{
+    bool home_shown = false, cancelled = false;
+    float before = 0, shown = 0; ///< Seconds until the HOME Menu came, and that it had.
+};
+
+/// Waits until the HOME Menu has been on the screen for some time.
+static Wait waitForHome(Console& console, std::uint64_t id)
+{
+    constexpr float MaxBefore = 30, MaxShown = 8, AskAgain = 1;
+    // GLFW lets the system stop the app behind the HOME Menu, but only once the
+    // main loop has read that it went there.
+    appletSetFocusHandlingMode(AppletFocusHandlingMode_NoSuspend);
+    PadState pad;
+    padInitializeDefault(&pad);
+    padUpdate(&pad);
+
+    Wait wait;
+    bool asked      = false;
+    const u64 start = armGetSystemTick();
+    u64 home        = 0;
+    const auto secondsSince = [](u64 tick) { return armTicksToNs(armGetSystemTick() - tick) / 1e9f; };
+    while (true)
+    {
+        svcSleepThread(50'000'000);
+        if (!wait.home_shown)
+        {
+            padUpdate(&pad);
+            wait.before     = secondsSince(start);
+            wait.home_shown = !isInFront();
+            home            = armGetSystemTick();
+            wait.cancelled  = !wait.home_shown && (padGetButtonsDown(&pad) & HidNpadButton_B);
+            if (wait.cancelled || (!wait.home_shown && wait.before > MaxBefore))
+                break;
+            continue;
+        }
+        wait.shown = secondsSince(home);
+        if (!asked && wait.shown > AskAgain)
+        {
+            // It may only look at a game that changes while it is on the screen.
+            // Then have the new logo stored, if it did not ask for it.
+            asked = true;
+            console.forget(id);
+            console.logo(id);
+            console.rows.pop_back();
+        }
+        if (wait.shown > MaxShown || isInFront())
+            break;
+    }
+    return wait;
+}
+
+static std::string setLogo(std::uint64_t id, const std::string& language)
+{
+    if (isChanged(id))
+        reset(id);
     control_files::Logos logos;
     control_files::readLogos(id, logos);
-
     const auto* wanted = locale_catalog::findLanguage(language);
-    const auto end = [log](const char* note) {
-        if (!log)
-            return;
-        std::fprintf(log, "%s\n", note);
-        std::fclose(log);
-    };
-    if (logos.empty() && wanted)
-    {
-        end("no logo files");
-        return "menus/home/no_files"_i18n;
-    }
-    // Without a logo to change to, do not leave the one of an earlier choice.
-    const auto stay = [id](const std::string& message) {
-        if (isChanged(id))
-            setLogo(id, "");
-        return message;
-    };
-    if (wanted && !logos.count(wanted->title))
-    {
-        end("no logo in this language");
-        return stay(fmt::format("menus/home/no_logo"_i18n, wanted->name));
-    }
     const auto* system = locale_catalog::findLanguage(i18n::getCurrentLocale());
-    if (wanted && system && wanted->title != system->title && logos.count(system->title)
-        && logos[system->title] == logos[wanted->title])
-    {
-        end("same logo in both languages");
-        return stay(fmt::format("menus/home/same_logo"_i18n, wanted->name, system->name));
-    }
+    std::FILE* log     = openLog(id, language, logos);
 
-    Logo witnessLogo;
-    const u64 witness = findWitness(id, witnessLogo);
-    home_logo::Report report;
-    std::vector<std::string> rows;
+    Letters letters(logos, wanted ? wanted->title : -1, system ? system->title : -1);
+    Console console(log, logos, letters);
+    home_logo::Swap swap(console, Marker);
+    Wait wait;
+    Result touched = 0;
+    if (swap.begin(id, language))
     {
-        const Uninterrupted uninterrupted;
-        Console console(log, logos, wanted ? wanted->title : -1, system ? system->title : -1);
-        report = home_logo::apply(console, Marker, id, language);
-        rows   = std::move(console.rows);
+        // As when a game is started: the HOME Menu puts it first.
+        touched = nsTouchApplication(id);
+        wait    = waitForHome(console, id);
     }
-    // As when a game is started: the HOME Menu puts it first, and may then look
-    // at its logo again.
-    const Result touched = report.outcome == home_logo::Outcome::Done ? nsTouchApplication(id) : 0;
-    const auto details = fmt::format("{} > {} > {}", describe(report.before, logos), describe(report.during, logos),
-        describe(report.after, logos));
+    const auto& report = swap.finish();
+    if (wait.home_shown)
+        setChanged(id, report.during);
+    else
+        reset(id);
+
+    const auto details = letters.name(report.before) + " > " + letters.name(report.during) + " > " + letters.name(report.after);
     if (log)
     {
         std::fprintf(log, "logo names %s\n", details.c_str());
-        if (report.outcome != home_logo::Outcome::Done || report.error)
+        if (report.outcome != home_logo::Outcome::Done)
             std::fprintf(log, "outcome %d step '%s' error %#x\n", static_cast<int>(report.outcome), report.step, report.error);
-        const char* names[] = { "before", "during", "after" };
-        for (std::size_t i = 0; i < rows.size() && i < std::size(names); i++)
-            std::fprintf(log, "%s%s\n", names[i], rows[i].c_str());
-        std::fprintf(log, "touch %#x\n", touched);
-    }
-    const bool othersKept = !witness || isSame(witness, witnessLogo);
-    if (log)
-    {
-        std::fprintf(log, "other game %016lx %s\n", witness, othersKept ? "same" : "CHANGED");
+        for (const auto& row : console.rows)
+            std::fprintf(log, "%s\n", row.c_str());
+        std::fprintf(log, "home %s %.1f + %.1f s, touch %x\n", wait.home_shown ? "yes" : "no", wait.before, wait.shown, touched);
         std::fclose(log);
     }
 
-    if (report.outcome != home_logo::Outcome::Refused)
-        setChanged(id, wanted);
+    if (report.outcome == home_logo::Outcome::NotRestored)
+        return "menus/home/not_restored"_i18n;
+    if (report.outcome == home_logo::Outcome::Refused)
+        return fmt::format("menus/home/refused"_i18n, report.step, report.error);
+    if (!wait.home_shown)
+        return "menus/home/no_home"_i18n;
+    if (report.during.empty() || report.during == report.before)
+        return "menus/home/same_picture"_i18n + "\n" + details;
+    return "menus/home/done"_i18n + "\n" + details;
+}
 
-    switch (report.outcome)
-    {
-        case home_logo::Outcome::NotRestored:
-            return "menus/home/not_restored"_i18n;
-        case home_logo::Outcome::Refused:
-            return fmt::format("menus/home/refused"_i18n, report.step, report.error);
-        case home_logo::Outcome::Done:
-            break;
-    }
-    const std::string others = othersKept ? "" : "\n\n" + "menus/home/others_changed"_i18n;
-    if (!wanted)
-        return "menus/home/reset_done"_i18n + others;
-    // The system may make its own picture of the file's: then compare with that.
-    const auto& logo = logos[wanted->title];
-    const bool taken = report.during == logo || (!report.during.empty() && report.during != report.before);
-    const char* result = report.after == logo || (taken && report.after == report.during) ? "menus/home/kept"
-        : taken                                                                          ? "menus/home/lost"
-                                                                                         : "menus/home/not_taken";
-    return i18n::getStr(result) + "\n" + details + others;
+struct Request
+{
+    std::uint64_t id;
+    std::string language;
+    std::function<void(const std::string&)> done;
+    int frames; ///< To let the message to the user come up first.
+};
+static std::optional<Request> pending;
+
+void request(std::uint64_t id, const std::string& language, std::function<void(const std::string&)> done)
+{
+    pending = Request { id, language, std::move(done), 20 };
+}
+
+void poll()
+{
+    if (!pending || pending->frames-- > 0)
+        return;
+    const auto current = std::move(*pending);
+    pending.reset();
+    current.done(setLogo(current.id, current.language));
+}
+
+/// Whether the game's changed logo is still the stored one, in a word.
+static std::string storedNow(u64 id)
+{
+    unsigned expected = 0;
+    std::FILE* file   = std::fopen(changedPath(id).c_str(), "rb");
+    if (!file)
+        return "";
+    const bool known = std::fscanf(file, "%x", &expected) == 1;
+    std::fclose(file);
+    if (!known)
+        return "";
+    const control_files::Logos none;
+    Letters letters(none, -1, -1);
+    Console console(nullptr, none, letters);
+    const auto logo = console.stored(id);
+    return logo.empty() ? "none" : checksum(logo) == expected ? "NEW" : "old";
 }
 
 std::string lastReport()
@@ -397,6 +488,10 @@ std::string lastReport()
     std::fclose(file);
     while (!report.empty() && report.back() == '\n')
         report.pop_back();
+    const auto space = report.find(' ');
+    const u64 id     = space == std::string::npos ? 0 : std::strtoull(report.c_str() + space, nullptr, 16);
+    if (const auto now = id ? storedNow(id) : ""; !now.empty())
+        report += "\nstored now: " + now;
     return report;
 }
 
@@ -406,7 +501,8 @@ bool recover()
     if (!std::filesystem::exists(Marker, ec))
         return true;
     const control_files::Logos none;
-    Console console(nullptr, none);
+    Letters letters(none, -1, -1);
+    Console console(nullptr, none, letters);
     return home_logo::recover(console, Marker);
 }
 

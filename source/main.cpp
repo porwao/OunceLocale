@@ -35,7 +35,8 @@ int main(int argc, char* argv[])
     if (!recovered)
         util::showDialog("menus/home/not_restored"_i18n);
 
-    while (brls::Application::mainLoop());
+    while (brls::Application::mainLoop())
+        home_menu::poll();
 
     nsExit();
     romfsExit();

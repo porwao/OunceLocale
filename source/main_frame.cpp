@@ -4,6 +4,7 @@
 #include <switch.h>
 #include <control_files.hpp>
 #include <cstring>
+#include <home_menu.hpp>
 #include <locale_catalog.hpp>
 #include <memory>
 #include <program_info.hpp>
@@ -25,7 +26,7 @@ static int systemTitle()
 }
 
 /// Reads a game's name, language flags and icon.
-static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
+static Result readControlData(NsApplicationControlSource source, u64 id, NsApplicationControlData& data, u64& size)
 {
     // The command of firmware 19. The older one refuses most Switch 2 titles.
     Result firstError = 0;
@@ -35,7 +36,7 @@ static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
         {
             data = {};
             size = 0;
-            const Result rc = nsGetApplicationControlData2(NsApplicationControlSource_Storage, id,
+            const Result rc = nsGetApplicationControlData2(source, id,
                 &data, sizeof(data), icon, edition, &size, nullptr);
             if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
                 return 0;
@@ -46,7 +47,7 @@ static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
 
     data = {};
     size = 0;
-    const Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &data, sizeof(data), &size);
+    const Result rc = nsGetApplicationControlData(source, id, &data, sizeof(data), &size);
     if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
         return 0;
     if (firstError)
@@ -142,7 +143,12 @@ void MainFrame::PopulateLists()
         const int chosen = locale ? chosenTitle(*locale) : -1;
 
         u64 controlSize = 0;
-        game.control_error = readControlData(game.id, *controlData, controlSize);
+        // Asking for a logo that is changed for the HOME Menu could undo that.
+        game.control_error = home_menu::isChanged(game.id)
+            ? readControlData(NsApplicationControlSource_CacheOnly, game.id, *controlData, controlSize)
+            : 1;
+        if (game.control_error)
+            game.control_error = readControlData(NsApplicationControlSource_Storage, game.id, *controlData, controlSize);
         if (!game.control_error)
         {
             readNacp(controlData->nacp, chosen, preferred, game);
