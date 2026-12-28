@@ -4,6 +4,7 @@
 #include <borealis/logger.hpp>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <locale_catalog.hpp>
 #include <string>
 #include <switch.h>
@@ -100,7 +101,7 @@ static bool readMounted(int title, Files& files)
     return true;
 }
 
-static bool readContent(NcmStorageId storage_id, u64 id, int title, Files& files)
+static bool readContent(NcmStorageId storage_id, u64 id, const std::function<bool()>& readMounted)
 {
     char path[FS_MAX_PATH] = {};
     u8 attributes = 0;
@@ -114,7 +115,7 @@ static bool readContent(NcmStorageId storage_id, u64 id, int title, Files& files
         rc = romfsMountFromStorage(storage, 0, Device); // Closes the storage, also on failure.
         if (R_SUCCEEDED(rc))
         {
-            const bool ok = readMounted(title, files);
+            const bool ok = readMounted();
             romfsUnmount(Device);
             return ok;
         }
@@ -123,16 +124,37 @@ static bool readContent(NcmStorageId storage_id, u64 id, int title, Files& files
     return false;
 }
 
-bool read(std::uint64_t application_id, int title, Files& files)
+static bool readFirst(std::uint64_t application_id, const std::function<bool()>& readMounted)
 {
     if (R_FAILED(ncmInitialize()))
         return false;
     bool ok = false;
     for (const u64 id : { application_id | 0x800, application_id }) // The update's ID, then the game's.
         for (const auto storage : { NcmStorageId_SdCard, NcmStorageId_BuiltInUser, NcmStorageId_GameCard })
-            ok = ok || readContent(storage, id, title, files);
+            ok = ok || readContent(storage, id, readMounted);
     ncmExit();
     return ok;
+}
+
+bool read(std::uint64_t application_id, int title, Files& files)
+{
+    return readFirst(application_id, [&] { return readMounted(title, files); });
+}
+
+bool readLogos(std::uint64_t application_id, Logos& logos)
+{
+    return readFirst(application_id, [&] {
+        logos.clear();
+        for (const auto& language : locale_catalog::languages())
+        {
+            if (!language.canonical)
+                continue;
+            auto logo = readFile(std::string("icon_") + language.icon + ".dat");
+            if (!logo.empty())
+                logos[language.title] = std::move(logo);
+        }
+        return !logos.empty();
+    });
 }
 
 } // namespace control_files

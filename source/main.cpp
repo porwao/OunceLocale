@@ -1,7 +1,9 @@
 #include <switch.h>
 #include <borealis.hpp>
+#include "home_menu.hpp"
 #include "main_frame.hpp"
 #include "screen.hpp"
+#include "utils.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -15,6 +17,7 @@ int main(int argc, char* argv[])
         return EXIT_FAILURE;
     }
     screen::fill();
+    const bool recovered = home_menu::recover(); // Before anything reads the language.
     i18n::loadTranslations();
     
     // Setup verbose logging on PC
@@ -29,6 +32,8 @@ int main(int argc, char* argv[])
     brls::Logger::debug("Start");
 
     brls::Application::pushView(new MainFrame());
+    if (!recovered)
+        util::showDialog("menus/home/not_restored"_i18n);
 
     while (brls::Application::mainLoop());
 

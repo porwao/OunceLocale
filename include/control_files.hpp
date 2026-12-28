@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <vector>
 
 /// A game's name and logo, from the control files of its installed content.
@@ -18,5 +19,11 @@ struct Files {
 /// Reads the files of the game's update or else of the game itself. `title` is
 /// the language's place in a game's title list; -1 takes any logo.
 bool read(std::uint64_t application_id, int title, Files& files);
+
+/// Logos by their language's place in a game's title list.
+using Logos = std::map<int, std::vector<unsigned char>>;
+
+/// Reads the logos of all languages, from the same files as read().
+bool readLogos(std::uint64_t application_id, Logos& logos);
 
 } // namespace control_files

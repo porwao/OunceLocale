@@ -40,7 +40,7 @@ its own answers, and then does nothing more:
 | `nn::settings::GetLanguageCode` | the language |
 | `nn::oe::GetRegionCode`, `nn::settings::system::GetRegionCode` | the region |
 
-Nothing runs in the background, and the system's own settings do not change. If a
+Nothing runs in the background, and the system's own settings stay as they are. If a
 game does not start with a changed locale, reset it in the app, or delete the
 `subsdk` file that the app made (about 3 KB, `subsdk7` as a rule).
 
@@ -61,8 +61,13 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
 
 ### Limits
 
-- The app shows a changed game with its name and logo in the chosen language. The
-  HOME Menu does not: it asks the system, which kaiHEN's LayeredFS does not reach.
+- **HOME Menu logo (test, not yet proven):** choosing a language also tries to give
+  that one game its logo in the language. The system reads logos in its own language
+  only, so the app changes the system's language for a moment, has it read this one
+  game again, and changes it back. If the app is stopped in between, it changes the
+  language back when it next starts. The game's name does not change there, and an
+  update of the game can bring the old logo back: choose the language again then.
+  What happened is in `/config/ounce-locale-switcher/home-logo.log`.
 
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.

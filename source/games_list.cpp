@@ -1,4 +1,5 @@
 #include <games_list.hpp>
+#include <home_menu.hpp>
 #include <locale_catalog.hpp>
 #include <memory>
 #include <program_info.hpp>
@@ -83,7 +84,7 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
     systemItem->setChecked(current.language.empty());
     systemItem->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, id, folders, supported, languageItems, systemItem] {
         if (SetOption(id, folders, supported, [](LocaleOverride& locale) { locale.language.clear(); },
-                "menus/list/set_language_to"_i18n + "menus/language/system_default"_i18n))
+                "menus/list/set_language_to"_i18n + "menus/language/system_default"_i18n, true))
             check(languageItems, systemItem);
         return true;
     });
@@ -104,7 +105,7 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
             item->setChecked(current.language == code);
             item->registerAction("menus/list/select_language"_i18n, brls::Key::A, [this, id, folders, supported, languageItems, item, code, name] {
                 if (SetOption(id, folders, supported, [code](LocaleOverride& locale) { locale.language = code; },
-                        "menus/list/set_language_to"_i18n + name))
+                        "menus/list/set_language_to"_i18n + name, true))
                     check(languageItems, item);
                 return true;
             });
@@ -120,7 +121,7 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
         item->setChecked(current.region == value);
         item->registerAction("menus/list/select_region"_i18n, brls::Key::A, [this, id, folders, supported, regionItems, item, name, value] {
             if (SetOption(id, folders, supported, [value](LocaleOverride& locale) { locale.region = value; },
-                    "menus/list/set_region_to"_i18n + name))
+                    "menus/list/set_region_to"_i18n + name, false))
                 check(regionItems, item);
             return true;
         });
@@ -139,10 +140,29 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
             check(languageItems, languageItems->front());
             check(regionItems, regionItems->front());
         }
-        util::showDialog(ok ? "menus/list/settings_cleared"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root));
+        std::string text = ok ? "menus/list/settings_cleared"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root);
+        if (ok && home_menu::isChanged(id))
+            text += "\n\n" + home_menu::setLogo(id, "");
+        util::showDialog(text);
         return true;
     });
     toolsList->addView(resetItem);
+
+    toolsList->addView(new brls::Header("menus/home/title"_i18n));
+    auto* logoItem = new brls::ListItem("menus/home/set"_i18n);
+    logoItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
+        const auto locale = util::overrides().load(OverrideStore::folderIds(id));
+        util::showDialog(!locale || locale->desired_language.empty() ? "menus/home/choose_first"_i18n
+                                                                     : home_menu::setLogo(id, locale->desired_language));
+        return true;
+    });
+    toolsList->addView(logoItem);
+    auto* logoResetItem = new brls::ListItem("menus/home/reset"_i18n);
+    logoResetItem->registerAction("brls/hints/ok"_i18n, brls::Key::A, [id] {
+        util::showDialog(home_menu::setLogo(id, ""));
+        return true;
+    });
+    toolsList->addView(logoResetItem);
 
     appView->addTab("menus/list/language"_i18n, languageList);
     appView->addTab("menus/list/region"_i18n, regionList);
@@ -151,7 +171,7 @@ void GamesList::PopupMenu(const Game& game, std::vector<std::uint64_t> folders)
 }
 
 bool GamesList::SetOption(std::uint64_t id, const std::vector<std::uint64_t>& folders, std::uint32_t supported_languages,
-    const std::function<void(LocaleOverride&)>& change, const std::string& message)
+    const std::function<void(LocaleOverride&)>& change, const std::string& message, bool set_logo)
 {
     auto locale = util::overrides().load(folders).value_or(LocaleOverride());
     change(locale);
@@ -163,9 +183,11 @@ bool GamesList::SetOption(std::uint64_t id, const std::vector<std::uint64_t>& fo
         util::showDialog(fmt::format("menus/list/save_failed"_i18n, error));
         return false;
     }
+    std::string text = message;
     if (!locale.language.empty() && locale.desired_language.empty())
-        util::showDialog(message + "\n\n" + "menus/language/may_not_apply"_i18n);
-    else
-        util::showDialog(message);
+        text += "\n\n" + "menus/language/may_not_apply"_i18n;
+    if (set_logo && (!locale.desired_language.empty() || home_menu::isChanged(id)))
+        text += "\n\n" + home_menu::setLogo(id, locale.desired_language);
+    util::showDialog(text);
     return true;
 }

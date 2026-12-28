@@ -26,6 +26,22 @@
     "no_name": "no name, error {:#x}",
     "save_failed": "The SD card could not be changed: {}"
   },
+  "home": {
+    "title": "HOME Menu logo (test)",
+    "set": "Set the HOME logo again",
+    "reset": "Restore the HOME logo",
+    "choose_first": "First choose a language for this game.",
+    "no_files": "HOME logo: the game's files could not be read.",
+    "no_logo": "HOME logo: this game has none of its own for {}.",
+    "same_logo": "HOME logo: this game has the same one for {} and {}.",
+    "kept": "HOME logo: changed. Still the old one there? Restart the console.",
+    "lost": "HOME logo: read, but the system went back to its own.",
+    "not_taken": "HOME logo: the system did not take it.",
+    "reset_done": "HOME logo: back to the system's language.",
+    "others_changed": "Another game's logo changed too!",
+    "refused": "HOME logo: not changed. Failed: {} ({:#x})",
+    "not_restored": "The console's language could not be changed back. Please set it in the System Settings."
+  },
   "tools": {
     "reset_all": "Reset all locales to system default",
     "reload": "Reload game list"

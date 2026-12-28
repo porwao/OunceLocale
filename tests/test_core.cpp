@@ -7,6 +7,7 @@
 #include <iterator>
 #include <zlib.h>
 
+#include "../include/home_logo.hpp"
 #include "../include/locale_catalog.hpp"
 #include "../include/override_store.hpp"
 #include "../include/title_name.hpp"
@@ -245,6 +246,106 @@ static void testTitles()
     CHECK(title_name::read(packed, true, { 0 }).empty());
 }
 
+/// A system whose stored logo is the language that it was read in.
+struct FakeSystem : home_logo::System
+{
+    std::uint64_t now = home_logo::pack("en-US");
+    std::string stored = "en-US";
+    fs::path marker;
+    int sets = 0, fail_set_from = 1000, fail_set_to = 1000;
+    bool fail_language = false, fail_forget = false, live = false, marker_seen = false;
+
+    std::uint32_t language(std::uint64_t& code) override { code = now; return fail_language ? 1 : 0; }
+    std::uint32_t setLanguage(std::uint64_t code) override
+    {
+        const int call = sets++;
+        if (call >= fail_set_from && call < fail_set_to)
+            return 2;
+        // The marker has to be there before the language is another.
+        if (code != home_logo::pack("en-US"))
+            marker_seen = fs::exists(marker);
+        now = code;
+        return 0;
+    }
+    std::uint32_t forget(std::uint64_t) override { if (!fail_forget) stored.clear(); return fail_forget ? 3 : 0; }
+    std::vector<unsigned char> logo(std::uint64_t) override
+    {
+        if (stored.empty() || live)
+            stored = home_logo::unpack(now);
+        return { stored.begin(), stored.end() };
+    }
+};
+
+static void testHomeLogo(const fs::path& scratch)
+{
+    using home_logo::Outcome;
+    fs::remove_all(scratch);
+    const fs::path marker = scratch / "config" / "marker";
+    const auto text = [](const std::vector<unsigned char>& logo) { return std::string(logo.begin(), logo.end()); };
+    const auto english = home_logo::pack("en-US");
+    CHECK(english == 0x53552d6e65 && home_logo::unpack(english) == "en-US" && !home_logo::pack("too-long"));
+    CHECK(home_logo::unpack(home_logo::pack("zh-Hans")) == "zh-Hans");
+
+    const auto run = [&](FakeSystem& system, const std::string& language) {
+        system.marker = marker;
+        return home_logo::apply(system, marker, 1, language);
+    };
+    {
+        FakeSystem system;
+        const auto report = run(system, "ja");
+        CHECK(report.outcome == Outcome::Done && system.now == english && system.marker_seen && !fs::exists(marker));
+        CHECK(text(report.before) == "en-US" && text(report.during) == "ja" && text(report.after) == "ja");
+        // Back to the system's language, without a change of language.
+        system.sets = 0;
+        CHECK(text(run(system, "").after) == "en-US" && system.sets == 0);
+    }
+    {
+        FakeSystem system; // One that does not keep the logo.
+        system.live = true;
+        const auto report = run(system, "ja");
+        CHECK(report.outcome == Outcome::Done && text(report.during) == "ja" && text(report.after) == "en-US");
+    }
+    for (int step = 0; step < 4; step++) {
+        FakeSystem system;
+        system.fail_language = step == 0;
+        system.fail_forget = step == 1;
+        if (step >= 2)
+            system.fail_set_from = step - 2, system.fail_set_to = step - 1;
+        const auto report = run(system, "ja");
+        CHECK(report.outcome == Outcome::Refused && *report.step && report.error);
+        CHECK(system.now == english && !fs::exists(marker) && system.stored == "en-US");
+    }
+    {
+        FakeSystem system; // No marker, no change.
+        write(scratch / "file", "");
+        CHECK(home_logo::apply(system, scratch / "file" / "marker", 1, "ja").outcome == Outcome::Refused);
+        CHECK(system.now == english && system.sets == 1);
+    }
+    {
+        FakeSystem system; // Changing back works at the second attempt, or later on.
+        system.fail_set_from = 2, system.fail_set_to = 3;
+        CHECK(run(system, "ja").outcome == Outcome::Done && system.now == english && !fs::exists(marker));
+        system = {};
+        system.fail_set_from = 2;
+        CHECK(run(system, "ja").outcome == Outcome::NotRestored && fs::exists(marker));
+        CHECK(!home_logo::recover(system, marker) && fs::exists(marker));
+        system.fail_set_from = 1000;
+        CHECK(home_logo::recover(system, marker) && system.now == english && !fs::exists(marker));
+        CHECK(home_logo::recover(system, marker));
+    }
+    {
+        FakeSystem system; // The user has chosen another language in the meantime.
+        system.fail_set_from = 2;
+        CHECK(run(system, "ja").outcome == Outcome::NotRestored);
+        system.now = home_logo::pack("fr");
+        system.fail_set_from = 1000;
+        CHECK(home_logo::recover(system, marker) && system.now == home_logo::pack("fr") && !fs::exists(marker));
+        write(marker, "broken");
+        CHECK(home_logo::recover(system, marker) && system.now == home_logo::pack("fr") && !fs::exists(marker));
+    }
+    fs::remove_all(scratch);
+}
+
 int main(int argc, char** argv)
 {
     if (argc == 6) { // Stamp a module for test_module.py: MODULE OUTPUT LANGUAGE DESIRED REGION
@@ -264,6 +365,7 @@ int main(int argc, char** argv)
     testStore({ text.begin(), text.end() }, argv[2]);
     testSharedFolders({ text.begin(), text.end() }, argv[2]);
     testTitles();
+    testHomeLogo(argv[2]);
     std::printf(failures ? "%d checks failed\n" : "core: all checks passed\n", failures);
     return failures != 0;
 }

@@ -1,4 +1,5 @@
 #include <tools_list.hpp>
+#include <home_menu.hpp>
 #include <utils.hpp>
 #include <main_frame.hpp>
 
@@ -11,6 +12,7 @@ ToolsList::ToolsList() :
     resetAll = new brls::ListItem("menus/tools/reset_all"_i18n);
     resetAll->registerAction("brls/hints/ok"_i18n, brls::Key::A, [] {
         const bool ok = util::overrides().resetAll();
+        home_menu::resetAll();
         util::showDialog(ok ? "menus/common/all_done"_i18n : fmt::format("menus/list/save_failed"_i18n, OverrideStore::Root));
         return true;
     });
