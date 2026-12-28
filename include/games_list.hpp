@@ -14,6 +14,7 @@ struct Game
     std::string name;
     std::uint32_t supported_languages = 0; ///< NACP SupportedLanguageFlag.
     std::vector<unsigned char> icon;
+    std::uint32_t control_error = 0; ///< Why its name could not be read.
 };
 
 class GamesList : public brls::List

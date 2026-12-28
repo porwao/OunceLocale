@@ -23,6 +23,7 @@
     "tools": "Tools",
     "is_32bit": "This is a 32-bit game. The module that changes a game's locale is 64-bit code, and the game would not start with it.",
     "unknown_program": "The app could not check whether this game is 64-bit. A 32-bit game will not start with a changed locale until you reset it here. Continue?",
+    "no_name": "no name, error {:#x}",
     "save_failed": "The SD card could not be changed: {}"
   },
   "tools": {

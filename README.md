@@ -6,9 +6,10 @@ Change the language and region of single games on a Switch 2 that runs
 This is a fork of [NX Locale Switcher](https://github.com/HamletDuFromage/nx-locale-switcher)
 by HamletDuFromage, ported to the Switch 2 (Ounce).
 
-> **Not yet tested on a console.** It builds, and its tests pass, on a PC only
-> (see [Testing](#testing)). kaiHEN itself is a work in progress that gives
-> homebrew access to the whole system.
+> **Early version.** The app starts and lists games on a Switch 2. That a game
+> then runs in the chosen locale is tested on a PC only (see [Testing](#testing)).
+> kaiHEN itself is a work in progress that gives homebrew access to the whole
+> system.
 
 ## Install
 
@@ -49,6 +50,8 @@ starting with `04`, when both exist: with a Switch 2 Edition it runs as the latt
 
 ### Limits
 
+- A game whose name the system does not give is listed by its ID, with the error
+  code. Its locale can be changed all the same.
 - 32-bit games cannot load the module. The app checks, and does not offer them.
 - Text that a game does not contain cannot appear: many games ship other
   languages in other regions' versions.

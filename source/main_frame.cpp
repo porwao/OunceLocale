@@ -21,6 +21,36 @@ static int systemTitle()
     return language ? language->title : 0;
 }
 
+/// Reads a game's name, language flags and icon.
+static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
+{
+    // The command of firmware 19. The older one refuses most Switch 2 titles.
+    Result firstError = 0;
+    for (const u8 edition : { 0, 1 }) // The game, then its Switch 2 Edition.
+    {
+        for (const u8 icon : { 0, 1 }) // 256x256, then 174x174.
+        {
+            data = {};
+            size = 0;
+            const Result rc = nsGetApplicationControlData2(NsApplicationControlSource_Storage, id,
+                &data, sizeof(data), icon, edition, &size, nullptr);
+            if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
+                return 0;
+            if (R_FAILED(rc) && !firstError)
+                firstError = rc;
+        }
+    }
+
+    data = {};
+    size = 0;
+    const Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &data, sizeof(data), &size);
+    if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
+        return 0;
+    if (firstError)
+        return firstError;
+    return R_FAILED(rc) ? rc : MAKERESULT(Module_Libnx, LibnxError_BadInput);
+}
+
 MainFrame::MainFrame() : TabFrame()
 {
     this->setIcon("romfs:/gui_icon.png");
@@ -69,11 +99,9 @@ void MainFrame::PopulateLists()
         Game game;
         game.id = records[i].application_id;
 
-        *controlData = {};
         u64 controlSize = 0;
-        const Result controlRc = nsGetApplicationControlData(NsApplicationControlSource_Storage, game.id,
-            controlData.get(), sizeof(NsApplicationControlData), &controlSize);
-        if (R_SUCCEEDED(controlRc) && controlSize >= sizeof(NacpStruct))
+        const Result controlRc = readControlData(game.id, *controlData, controlSize);
+        if (R_SUCCEEDED(controlRc))
         {
             const NacpStruct& nacp = controlData->nacp;
             game.name = title_name::read(reinterpret_cast<const u8 (&)[title_name::TitlesSize]>(nacp.lang_data),
@@ -83,7 +111,10 @@ void MainFrame::PopulateLists()
             game.icon.assign(controlData->icon, controlData->icon + iconSize);
         }
         else
+        {
             brls::Logger::error("{:016x}: cannot read the control data ({:#x})", game.id, controlRc);
+            game.control_error = controlRc;
+        }
         // Still list a game that cannot be named: its override works all the same.
         if (game.name.empty())
             game.name = fmt::format("{:016X}", game.id);

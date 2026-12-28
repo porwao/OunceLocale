@@ -34,6 +34,8 @@ void GamesList::AddEntry(const Game& game, const LocaleOverride& locale)
     std::string details = fmt::format("{:016X}", game.id);
     if (!locale.empty())
         details += fmt::format("        ({})", localeSummary(locale));
+    if (game.control_error)
+        details += "        " + fmt::format("menus/list/no_name"_i18n, game.control_error);
 
     auto* item = new brls::ListItem(game.name, "", details);
     if (!game.icon.empty())

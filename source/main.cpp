@@ -1,6 +1,7 @@
 #include <switch.h>
 #include <borealis.hpp>
 #include "main_frame.hpp"
+#include "screen.hpp"
 
 namespace i18n = brls::i18n;
 using namespace i18n::literals;
@@ -13,6 +14,7 @@ int main(int argc, char* argv[])
         brls::Logger::error("Unable to init Borealis application");
         return EXIT_FAILURE;
     }
+    screen::fill();
     i18n::loadTranslations();
     
     // Setup verbose logging on PC
