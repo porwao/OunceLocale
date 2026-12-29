@@ -24,7 +24,8 @@ static int systemTitle()
     return language ? language->title : 0;
 }
 
-/// Reads a game's name, language flags and icon.
+/// Reads a game's name, language flags and icon, as the system has them stored. From any
+/// other source, asking for them could have the system load the game's anew.
 static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
 {
     // The command of firmware 19. The older one refuses most Switch 2 titles.
@@ -35,7 +36,7 @@ static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
         {
             data = {};
             size = 0;
-            const Result rc = nsGetApplicationControlData2(NsApplicationControlSource_Storage, id,
+            const Result rc = nsGetApplicationControlData2(NsApplicationControlSource_CacheOnly, id,
                 &data, sizeof(data), icon, edition, &size, nullptr);
             if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
                 return 0;
@@ -46,7 +47,7 @@ static Result readControlData(u64 id, NsApplicationControlData& data, u64& size)
 
     data = {};
     size = 0;
-    const Result rc = nsGetApplicationControlData(NsApplicationControlSource_Storage, id, &data, sizeof(data), &size);
+    const Result rc = nsGetApplicationControlData(NsApplicationControlSource_CacheOnly, id, &data, sizeof(data), &size);
     if (R_SUCCEEDED(rc) && size >= sizeof(NacpStruct))
         return 0;
     if (firstError)

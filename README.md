@@ -62,8 +62,10 @@ most mods use, so that a mod can be added later too. LayeredFS then loads them a
 ### Limits
 
 - The app shows a changed game with its name and logo in the chosen language. The
-  HOME Menu does not: it asks the system, which kaiHEN's LayeredFS does not reach.
-
+  HOME Menu does not, and the app leaves it alone. Attempts to change that are kept in
+  the `home-logo-test` branch as documentation only: **do not use those builds**. They
+  made the HOME Menu load every title again, and titles from another loader then showed
+  as corrupted.
 - A game whose name the system does not give is listed by its ID, with the error
   code. Its locale can be changed all the same.
 - 32-bit games cannot load the module. The app checks, and does not offer them.
